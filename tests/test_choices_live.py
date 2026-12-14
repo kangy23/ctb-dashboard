@@ -158,3 +158,29 @@ def test_compact_codex_question_queue_click_and_batch(width,trigger):
         assert p.answers==[(SESSION+"/answer-choice",packet)]
         assert p.locator(".con-input").input_value()=="보존할 초안"
         assert not p.locator("[data-cq-queue]").count()
+
+
+@pytest.mark.parametrize("width",[320,1280])
+def test_resolved_async_questions_can_be_hidden_and_restored_locally(width):
+    with open_board(touch=width==320) as p:
+        p.set_viewport_size(dict(width=width,height=690))
+        setup(p)
+        p.locator(".cq-bar").click()
+        p.locator(".cq-option").first.click()
+        p.locator(".cq-hide").first.click()
+        assert p.locator(".cq-card").count()==1
+        assert "답할 질문 1" in p.locator(".cq-bar").inner_text()
+        assert not p.locator(".cq-batch").is_visible()
+        p.locator(".cq-hide").first.click()
+        assert not p.locator(".cq-bar").is_visible()
+        assert p.locator(".cq-restore").is_visible() and not p.answers
+        stored=p.evaluate("localStorage.getItem('ctb.hiddenQuestions.v1.codex_click')")
+        assert "질문" not in stored and QUESTIONS[0]["id"] in stored
+        p.reload(wait_until="domcontentloaded")
+        setup(p)
+        p.locator(".cr-history").click()
+        p.locator(".cq-more").click()
+        p.locator(".cq-restore").click()
+        assert p.locator(".cq-card").count()==2
+        assert p.locator(".cq-option[aria-pressed=true]").count()==0
+        assert not p.answers and not p.ctb_keys and not p.ctb_posted

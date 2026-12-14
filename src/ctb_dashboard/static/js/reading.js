@@ -607,7 +607,7 @@
       active = null;
       if (!list.hidden) { snippet = ''; paintList(); }
       else if (!chat.hidden) paintChoices();
-      const focus = choosing ? (q('.cq-option[aria-pressed=true]') || q('.cq-option') || q('.cr-close')) :
+      const focus = choosing ? (q('.cq-option[aria-pressed=true]') || q('.cq-option') || q('.cq-restore') || q('.cr-close')) :
         !chat.hidden && active ? input : q('.cr-close');
       focus.focus({preventScroll:true});
     }

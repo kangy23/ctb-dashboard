@@ -334,3 +334,8 @@
 #cr-side .cr-overview progress {margin-top:7px}
 #cr-side.cr-short .cr-overview {padding-top:4px}
 #cr-side.cr-short .cr-overview progress {margin-top:2px}
+
+#cr-side .cq-time {display:flex;justify-content:space-between;align-items:center;gap:6px}
+#ctb-console #cr-side .cq-hide {font-weight:500;font-size:12px;padding:3px 8px;min-height:27px;margin-left:auto;color:var(--con-muted)}
+#ctb-console #cr-side .cq-restore {display:block;font-size:13px;min-height:38px;width:100%;margin:6px auto 10px;color:var(--con-link)}
+#ctb-console #cr-side .cq-hide:hover {color:var(--con-text)}

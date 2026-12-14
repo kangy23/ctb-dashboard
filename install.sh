@@ -5,6 +5,9 @@ cd "$(dirname "$0")"
 for program in python3 tmux git; do
   command -v "$program" >/dev/null || { printf '먼저 %s 설치가 필요합니다.\n' "$program" >&2; exit 1; }
 done
+if ! command -v pdfinfo >/dev/null || ! command -v pdftoppm >/dev/null; then
+  echo 'PDF 미리보기를 사용하려면 poppler-utils를 설치해 주세요.' >&2
+fi
 python3 -c 'import sys; assert sys.version_info >= (3, 10), "Python 3.10 이상이 필요합니다."'
 if [[ ! -x .venv/bin/python ]]; then python3 -m venv .venv; fi
 .venv/bin/python -m pip install --disable-pip-version-check -q -e .

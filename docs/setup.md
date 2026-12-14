@@ -7,8 +7,10 @@
 
 ```bash
 sudo apt update
-sudo apt install -y python3 python3-venv git tmux
+sudo apt install -y python3 python3-venv git tmux poppler-utils
 ```
+
+엑셀 미리보기용 openpyxl은 설치 스크립트가 함께 설치합니다. PDF 미리보기에는 위의 poppler-utils가 필요합니다.
 
 사용할 AI의 CLI도 해당 컴퓨터에 설치하고 로그인하세요. [Claude Code 시작 방법](https://code.claude.com/docs/en/quickstart)과 [Codex CLI 시작 방법](https://developers.openai.com/codex/cli/)을 참고하세요. 설치한 터미널에서 `claude` 또는 `codex`가 정상적으로 열리는지 확인합니다.
 

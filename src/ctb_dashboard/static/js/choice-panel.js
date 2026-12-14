@@ -25,6 +25,24 @@
     const more = side.querySelector('.cq-more');
     let session = '', items = [], signature = '', marked = [];
     const selections = new Map(), sent = new Set();
+    let confirmed = [], hidden = new Set(), mutedCount = 0;
+    const muteKey = ()=>'ctb.hiddenQuestions.v1.'+session;
+    function loadHidden() {
+      try {
+        const ids = JSON.parse(localStorage.getItem(muteKey()) || '[]');
+        return new Set(Array.isArray(ids) ? ids.filter(id=>typeof id==='string').slice(-80) : []);
+      } catch (_) { return new Set(); }
+    }
+    function refreshHidden() {
+      try {
+        if (hidden.size) localStorage.setItem(muteKey(),JSON.stringify([...hidden].slice(-80)));
+        else localStorage.removeItem(muteKey());
+      } catch (_) {}
+      show(confirmed);
+      mark(terminalLines);
+      const target = list.querySelector('.cq-option') || list.querySelector('.cq-restore');
+      target?.focus({preventScroll:true});
+    }
     let pending = null, lastChooser = '', terminalLines = [];
     const key = id => JSON.stringify([session,id]);
     const jump = (id, index) => {
@@ -35,7 +53,7 @@
       const card = Array.from(list.children).find(node=>node.dataset.id===id);
       if (!card) return;
       card.scrollIntoView({block:'nearest'});
-      const focus = card.querySelector('[aria-pressed=true]') || card.querySelector('button');
+      const focus = card.querySelector('[aria-pressed=true]') || card.querySelector('.cq-option');
       focus?.focus({preventScroll:true});
     };
     const grouped = make(panel,'button','cq-batch');
@@ -52,6 +70,7 @@
     more.addEventListener('click',toggle);
     function paintButtons() {
       const total = items.filter(q=>selections.has(key(q.id))).length;
+      for (const b of list.querySelectorAll('.cq-hide,.cq-restore')) b.disabled=!!pending;
       grouped.hidden = total<2;
       grouped.disabled = !!pending;
       grouped.textContent = '선택한 답 '+total+'개 함께 보내기';
@@ -83,7 +102,7 @@
         }
         if (sent.size>100) sent.delete(sent.values().next().value);
         if (name===session) {
-          show(items, true);
+          show(confirmed, true);
           mark(terminalLines);
           panel.querySelector('.cq-notice').textContent = notice;
           if (side.isConnected && !panel.hidden) side.querySelector('.cr-close').focus({preventScroll:true});
@@ -105,9 +124,23 @@
       for (const q of items) {
         const card = make(list,'section','cq-card');
         card.dataset.id = q.id;
+        const meta = make(card,'div','cq-time');
         if (q.time) {
           const when = new Date(q.time);
-          make(card,'div','cq-time',when.toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}));
+          make(meta,'span','',when.toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}));
+        }
+        // A free-form reply in a running Codex turn might resolve an
+        // asynchronous question. Hiding it only changes this browser.
+        if (session.startsWith('codex')) {
+          const hide = make(meta,'button','cq-hide','숨기기');
+          hide.title='답을 보내지 않고 이 브라우저에서만 숨깁니다.';
+          hide.addEventListener('click',()=>{
+            if (pending || !items.some(row=>row.id===q.id)) return;
+            selections.delete(key(q.id));
+            hidden.add(q.id);
+            if (hidden.size>80) hidden.delete(hidden.values().next().value);
+            refreshHidden();
+          });
         }
         const title = make(card,'h3','cq-title',q.title);
         const options = make(card,'div','cq-options');
@@ -127,7 +160,17 @@
         make(card,'div','cq-error').setAttribute('role','alert');
         make(card,'button','cq-send').addEventListener('click',()=>answer(q,card));
       }
-      if (!items.length) make(list,'div','cr-empty','현재 답할 질문이 없습니다.');
+      if (mutedCount) {
+        const restore = make(list,'button','cq-restore','숨긴 질문 '+mutedCount+'개 다시 보기');
+        restore.addEventListener('click',()=>{
+          if (pending) return;
+          for (const q of confirmed) hidden.delete(q.id);
+          refreshHidden();
+          list.scrollTop=0;
+        });
+      }
+      if (!items.length) make(list,'div','cr-empty',mutedCount ?
+        '질문을 숨겼습니다. 답변은 전송되지 않았습니다.' : '현재 답할 질문이 없습니다.');
       paintButtons();
       list.scrollTop=top;
     }
@@ -219,14 +262,18 @@
         }
         lastChooser = next[0]?.id || '';
       }
-      const visible = next.filter(q=>q && q.id && q.title && q.options?.length && !sent.has(key(q.id)));
-      const sig = JSON.stringify([session,visible.map(q=>q.id)]);
+      confirmed = next.filter(q=>q && q.id && q.title && q.options?.length && !sent.has(key(q.id)));
+      const visible = confirmed.filter(q=>!hidden.has(q.id));
+      mutedCount = confirmed.length-visible.length;
+      const sig = JSON.stringify([session,mutedCount,visible.map(q=>q.id)]);
       if (sig===signature) return false;
       signature = sig;
       items = visible;
       panel.querySelector('.cq-notice').textContent = '';
-      bar.hidden = more.hidden = !items.length;
-      count.textContent = more.textContent = '답할 질문 '+items.length;
+      bar.hidden = !items.length;
+      more.hidden = !confirmed.length;
+      count.textContent = '답할 질문 '+items.length;
+      more.textContent = items.length ? count.textContent : '숨긴 질문 '+mutedCount;
       summary.textContent = items[0]?.title || '';
       unmark();
       render();
@@ -238,10 +285,11 @@
       terminalLines = [];
       lastChooser = '';
       session = name || '';
+      hidden = session.startsWith('codex') ? loadHidden() : new Set();
       selections.clear();
       show([]);
     }
-    return {bar, panel, more, select, show, mark, has:()=>!!items.length};
+    return {bar, panel, more, select, show, mark, has:()=>!!confirmed.length};
   }
   window.ctbChoices = {attach};
 })();
