@@ -1,0 +1,96 @@
+<template id="ctb-reading-ui">
+  <button class="cr-toggle" type="button" aria-pressed="false" aria-controls="cr-answer" title="중간 작업을 숨기고 최종 답변만 읽기">
+    <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+      <path d="M2 5h16M5 10h10M8 15h4"/>
+    </svg>
+    <span>결과만</span>
+  </button>
+  <div class="cr-dock">
+    <button type="button" class="cr-request" aria-expanded="false" aria-controls="cr-prompt" hidden>
+      <b>내 요청</b><span></span><i aria-hidden="true"></i>
+    </button>
+    <button type="button" class="cr-history" aria-controls="cr-side" aria-expanded="false" aria-label="이 세션의 요청 목록">
+      요청 목록 <b>0</b>
+    </button>
+    <button type="button" class="cr-ask" title="이 결과에 대해 질문하기" aria-label="이 결과에 대해 질문하기" aria-controls="cr-side" aria-expanded="false">?</button>
+    <section id="cr-prompt" role="region" aria-label="보낸 요청 전문" hidden>
+      <div class="cr-line"><strong>내 요청</strong><span></span><button type="button" aria-label="요청 접기">×</button></div>
+      <div class="cr-text" tabindex="0"></div>
+    </section>
+  </div>
+  <section id="cr-answer" aria-label="최종 답변" hidden>
+    <div class="cr-nav">
+      <strong>최종 답변</strong>
+      <span class="cr-index"></span>
+      <button type="button" class="cr-prev" aria-label="이전 답변">‹</button>
+      <button type="button" class="cr-next" aria-label="다음 답변">›</button>
+      <button type="button" class="cr-latest">최신</button>
+    </div>
+    <div class="cr-info" aria-live="polite" hidden></div>
+    <div class="cr-page" tabindex="0"><article></article></div>
+  </section>
+  <aside id="cr-side" role="dialog" aria-labelledby="cr-heading" hidden>
+    <div class="cr-line">
+      <strong id="cr-heading"></strong>
+      <button type="button" class="cr-mode"></button>
+      <button type="button" class="cr-close" aria-label="사이드 창 닫기">×</button>
+    </div>
+    <button type="button" class="cq-more" hidden></button>
+    <section class="cq-panel" hidden>
+      <div class="cq-notice" role="status"></div>
+      <div class="cq-cards"></div>
+      <p class="cq-hint">답을 고르고 ‘답변 보내기’를 누르면 이 탭의 작업에 전달됩니다. 직접 답하려면 원래 입력칸을 사용하세요.</p>
+    </section>
+    <section class="cr-list">
+      <div class="cr-overview" hidden>
+        <div><span></span><strong></strong></div>
+        <progress aria-label="답변이 도착한 요청의 비율"></progress>
+      </div>
+      <div class="cr-filters" role="group" aria-label="요청 상태별 보기"></div>
+      <div class="cr-order"><span></span><button type="button" title="정렬 순서 바꾸기">최신순 ↓</button></div>
+      <div class="cr-rows" tabindex="0"></div>
+    </section>
+    <section class="cr-chat" hidden>
+      <label for="cr-select">질문할 요청</label>
+      <select id="cr-select"></select>
+      <div class="cr-models">
+        <div class="cr-service" role="group" aria-label="질문에 답할 AI">
+          <button type="button" data-cr-provider="auto" aria-pressed="true" title="계정 잔여량에 맞춰 상위 모델 선택">자동</button>
+          <button type="button" data-cr-provider="claude" aria-pressed="false">Claude</button>
+          <button type="button" data-cr-provider="codex" aria-pressed="false">Codex</button>
+        </div>
+        <span class="cr-auto">최고 품질</span>
+        <select class="cr-model" data-cr-model="claude" aria-label="Claude 질문 모델" hidden>
+          <option value="haiku">Haiku</option>
+          <option value="sonnet">Sonnet</option>
+          <option value="opus">Opus</option>
+          <option value="fable">Fable</option>
+        </select>
+        <select class="cr-model" data-cr-model="codex" aria-label="Codex 질문 모델" hidden>
+          <option value="codex">기본 모델</option>
+          {% for slug, label in (question_codex_models|default({})).items() %}
+          <option value="{{ slug }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button class="cr-excerpt" type="button" aria-pressed="false" hidden></button>
+      <div class="cr-chat-scroll">
+        <details class="cr-source">
+          <summary>질문에 함께 보낼 내용</summary>
+          <div tabindex="0"></div>
+        </details>
+        <div class="cr-intro"></div>
+        <div class="cr-messages" role="log" aria-live="polite"></div>
+      </div>
+      <label class="cr-share" hidden>
+        <input type="checkbox" checked> <span>이전 문답 함께 보내기</span>
+      </label>
+      <div class="cr-error" role="alert" hidden></div>
+      <form class="cr-form">
+        <textarea aria-label="결과에 대한 질문" rows="2" maxlength="3000" placeholder="이 결과에 관해 질문하세요"></textarea>
+        <button type="submit">질문 보내기</button>
+      </form>
+      <p class="cr-notice">자동은 최근 한도에 따라 Claude 또는 Codex에 선택한 자료와 질문을 보냅니다.</p>
+    </section>
+  </aside>
+</template>

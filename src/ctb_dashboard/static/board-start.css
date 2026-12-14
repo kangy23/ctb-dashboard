@@ -1,0 +1,24 @@
+#app-header>div {flex-wrap:wrap}
+#filter-age {min-width:0;flex-wrap:wrap}
+#filter-age>button {flex:none;white-space:nowrap}
+#filter-age>button[style*="visibility: hidden"] {display:none}
+#empty-state {color:inherit;text-align:center;min-width:0;overflow-wrap:anywhere}
+#board-no-match {padding:42px 0;opacity:.75}
+#board-welcome {max-width:510px;margin:clamp(16px,6vh,100px) auto;padding:clamp(18px,4vw,38px);border:1px solid rgba(136,141,161,.28);background:rgba(130,143,200,.05);border-radius:20px;text-wrap:pretty;word-break:keep-all}
+#board-welcome h2 {font-size:clamp(20px,3vw,26px);font-weight:720;letter-spacing:-.04em;line-height:1.24}
+#board-welcome p {font-size:14px;line-height:1.65;margin:12px auto}
+#board-welcome .no-cli {font-size:13px;border-radius:10px;padding:10px;background:rgba(222,138,46,.12)}
+#board-welcome small {display:block;font-size:12px;opacity:.8;line-height:1.6}
+#board-welcome code {font-size:11px;white-space:nowrap}
+#start-first {border-radius:10px;padding:11px 18px;background:#384eb1;color:white;font-size:14px;font-weight:650;cursor:pointer;margin:7px auto 18px}
+#start-first:hover {background:#2b4099}
+#start-first:focus-visible {outline:3px solid #849dff;outline-offset:4px}
+@media(max-width:590px) {
+  #filter-age {flex-basis:100%;gap:4px}
+  #filter-age>button {min-height:31px;padding-inline:7px!important;margin:0!important}
+  #filter-bar {gap:6px;padding-left:14px;padding-right:14px}
+  #filter-bar>button {min-height:32px}
+  #board-welcome {margin-top:0}
+  #app-header {padding:11px 14px}
+  #grid {padding:14px}
+}

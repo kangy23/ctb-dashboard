@@ -1,0 +1,72 @@
+[build-system]
+# >=77 for the plain-string `license = "MIT"` (PEP 639); that also covers the
+# recursive "**" package-data globs (static/js, static/vendor, ...), >=62.3.
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ctb-dashboard"
+version = "0.1.0"
+description = "Personal dashboard for Claude and Codex sessions"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Web Environment",
+    "Framework :: FastAPI",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: System :: Monitoring",
+    "Typing :: Typed",
+]
+dependencies = [
+    "fastapi>=0.110.0",
+    "uvicorn[standard]>=0.29.0",
+    "sse-starlette>=2.0.0",
+    "jinja2>=3.1.6",
+    "httpx>=0.27.0",
+    "markdown>=3.5.0",
+    "starlette>=0.27",
+    "filelock>=3.29.0",
+    "itsdangerous>=2.2.0",
+    "bleach==6.1.0",
+    "pywebpush>=2.0.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/kangy23/ctb-dashboard"
+Repository = "https://github.com/kangy23/ctb-dashboard"
+"Bug Tracker" = "https://github.com/kangy23/ctb-dashboard/issues"
+
+[project.scripts]
+ctb-dashboard = "ctb_dashboard.server:run_server"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+# "static/*" only matched top-level files, so a wheel shipped no JS, vendor
+# assets, or templates. ".omc/" dirs under static/ and templates/ are
+# oh-my-claudecode runtime session state (gitignored, live sessions write
+# there) and must never end up in a wheel -- excluded below.
+ctb_dashboard = ["static/**/*", "templates/**/*"]
+
+[tool.setuptools.exclude-package-data]
+ctb_dashboard = ["**/.omc/**"]
+
+[dependency-groups]
+# Without pytest here, `uv run pytest` falls through to whatever pytest is on
+# PATH -- the pyenv one -- and the suite silently runs against globally
+# installed packages instead of this project's. A new dependency then imports
+# fine at runtime but not under test.
+# playwright drives the shipped dashboard page in a real browser: the filter
+# and console behaviour under test is DOM behaviour, and a fake DOM would only
+# prove the test's own stub. Tests skip themselves if no browser is installed.
+dev = ["pytest>=8.0", "playwright>=1.40,<1.58"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

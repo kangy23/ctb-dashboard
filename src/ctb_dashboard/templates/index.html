@@ -1,0 +1,3523 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CTB Dashboard</title>
+  <link rel="manifest" href="/static/manifest.json">
+  <meta name="theme-color" content="#0f0d14">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" href="/static/icon-192.png">
+  <link rel="stylesheet" href="/static/vendor/dashboard.min.css?v={{ asset_v|default(1) }}">
+  <style>
+    body {
+      font-family: 'Nunito', sans-serif;
+      transition: background-color 0.4s ease, color 0.4s ease;
+    }
+
+    /* Scrollbars, in the board's own colours rather than the system's grey.
+     * Two mechanisms, because they are not equivalent: Firefox and current
+     * Chrome take `scrollbar-color`, while WebKit and older Chrome only obey
+     * the ::-webkit-scrollbar pseudo-elements. Where both are understood the
+     * standard property wins, and the pseudo-element rules are simply unused.
+     * The variables are set by applyTheme(); the fallbacks here are the dark
+     * palette, so the very first paint is right too. */
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scroll-thumb, rgba(160,150,200,0.28))
+                       var(--scroll-track, rgba(255,255,255,0.04));
+    }
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-track {
+      background: var(--scroll-track, rgba(255,255,255,0.04));
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--scroll-thumb, rgba(160,150,200,0.28));
+      border-radius: 99px;
+      /* Inset from the trough, so the bar reads as a pill rather than a slab.
+       * A transparent border shows the track through it under background-clip. */
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--scroll-thumb-hover, rgba(180,170,220,0.45));
+      background-clip: padding-box;
+    }
+    ::-webkit-scrollbar-corner { background: transparent; }
+    .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+    @keyframes breathe {
+      0%, 100% { transform: scale(1); opacity: 0.55; }
+      50%      { transform: scale(1.35); opacity: 1; }
+    }
+    .breathe-dot { animation: breathe 2.8s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+
+    @keyframes warm-bloom {
+      0%, 100% {
+        box-shadow: 0 0 16px 4px var(--glow-fresh-lo, rgba(240,165,0,0.15)),
+                    0 0 0 1px var(--glow-fresh-ring-lo, rgba(240,165,0,0.2)),
+                    inset 0 0 20px var(--glow-fresh-inset-lo, rgba(240,165,0,0.03));
+      }
+      50% {
+        box-shadow: 0 0 32px 10px var(--glow-fresh-hi, rgba(240,165,0,0.28)),
+                    0 0 0 1px var(--glow-fresh-ring-hi, rgba(240,165,0,0.4)),
+                    inset 0 0 30px var(--glow-fresh-inset-hi, rgba(240,165,0,0.06));
+      }
+    }
+    .card-fresh {
+      animation: warm-bloom 3.5s ease-in-out infinite;
+      border-color: rgba(240,165,0,0.5) !important;
+    }
+
+    @keyframes soft-pulse {
+      0%, 100% {
+        box-shadow: 0 0 12px 3px var(--glow-work-lo, rgba(52,211,153,0.15)),
+                    0 0 0 1px var(--glow-work-ring-lo, rgba(52,211,153,0.25));
+      }
+      50% {
+        box-shadow: 0 0 28px 8px var(--glow-work-hi, rgba(52,211,153,0.30)),
+                    0 0 0 1px var(--glow-work-ring-hi, rgba(52,211,153,0.50));
+      }
+    }
+    .card-work-sparkle {
+      animation: soft-pulse 2.2s ease-in-out infinite;
+      border-color: rgba(52,211,153,0.6) !important;
+    }
+
+    @keyframes copy-toast-fade {
+      0%   { opacity: 1; transform: translateY(0); }
+      70%  { opacity: 1; transform: translateY(0); }
+      100% { opacity: 0; transform: translateY(-4px); }
+    }
+    .copy-toast {
+      animation: copy-toast-fade 1.5s ease-out forwards;
+      pointer-events: none;
+    }
+
+    @keyframes stuck-pulse {
+      0%, 100% {
+        box-shadow: 0 0 14px 3px rgba(251,146,60,0.18),
+                    0 0 0 1px rgba(251,146,60,0.25);
+      }
+      50% {
+        box-shadow: 0 0 28px 8px rgba(251,146,60,0.38),
+                    0 0 0 1px rgba(251,146,60,0.55);
+      }
+    }
+    .card-stuck {
+      animation: stuck-pulse 2.0s ease-in-out infinite;
+      border-color: rgba(251,146,60,0.55) !important;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .card-fresh, .card-work-sparkle, .card-stuck, .breathe-dot { animation: none; }
+    }
+
+    /* Context indicator (dot + number) */
+
+    /* Session title: wrap up to three lines, then clip — never a one-line stub */
+    .session-title {
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      line-height: 1.25;
+    }
+
+    /* Last prompt tooltip */
+    .last-prompt {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      cursor: default;
+      position: relative;
+    }
+    .last-prompt:hover .prompt-tooltip {
+      display: block;
+    }
+    .prompt-tooltip {
+      display: none;
+      position: absolute;
+      bottom: calc(100% + 6px);
+      left: 0;
+      right: 0;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 11px;
+      line-height: 1.4;
+      white-space: normal;
+      word-break: break-word;
+      z-index: 100;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+      max-height: 120px;
+      overflow-y: auto;
+    }
+
+    .matrix-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    @media (max-width: 640px) {
+      .matrix-grid { grid-template-columns: 1fr; }
+    }
+    .quadrant {
+      border-radius: 16px;
+      padding: 8px;
+      min-height: 80px;
+      transition: background-color 0.3s, box-shadow 0.2s, border-color 0.3s;
+    }
+    .quadrant.drag-over {
+      box-shadow: inset 0 0 0 2px rgba(255,255,255,0.3);
+    }
+    .quadrant-cards {
+      display: grid;
+      gap: 6px;
+      grid-template-columns: 1fr;
+    }
+    @media (min-width: 1024px) {
+      .quadrant-cards { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+    }
+    /* Project group: same-repo main + worktrees inside a quadrant */
+    .project-group { grid-column: 1 / -1; }
+    .project-group-cards {
+      display: grid;
+      gap: 6px;
+      grid-template-columns: 1fr;
+    }
+    @media (min-width: 1024px) {
+      .project-group-cards { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+    }
+
+    /* 로컬 수정 2026-12-14: OTHERS 탭을 프로젝트 폴더로 묶음. 접힌 폴더는 쉬는 탭을 숨기고
+       작업중·대기·NEW 탭만 보인다(필터가 inline display 를 쓰므로 !important). */
+    .tab-folder { grid-column: 1 / -1; }
+    .tab-folder.folder-collapsed .folder-quiet { display: none !important; }
+    .tab-folder.folder-collapsed .project-group-cards:not(:has(> :not(.folder-quiet))) { display: none; }
+    .tab-folder [data-folder-toggle] { cursor: pointer; user-select: none; }
+    /* 처리 순서: the work queue, above the matrix. Rows wrap left to right on a
+       wide screen and stack on a phone; the number is the order, read the
+       way the rows are laid out. Colours come from the theme in render. */
+    #queue-list {
+      display: grid;
+      gap: 6px;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      padding: 8px;
+      border-radius: 16px;
+      transition: box-shadow 0.2s;
+    }
+    @media (max-width: 640px) {
+      #queue-list { grid-template-columns: 1fr; }
+    }
+    #queue-list.drag-over { box-shadow: inset 0 0 0 2px rgba(129,140,248,0.55); }
+    .queue-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 38px;
+      padding: 4px 4px 4px 10px;
+      border-radius: 12px;
+      font-size: 13px;
+      cursor: grab;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+      touch-action: none;
+    }
+    .queue-row:focus-visible { outline: 2px solid rgba(129,140,248,0.85); outline-offset: 2px; }
+    .queue-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+      font-weight: 700;
+      min-width: 1.5em;
+      text-align: right;
+    }
+    .queue-name {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-family: 'JetBrains Mono', monospace;
+      letter-spacing: -0.01em;
+    }
+    .queue-remove {
+      width: 30px; height: 30px;
+      flex-shrink: 0;
+      border: 0;
+      border-radius: 9px;
+      background: transparent;
+      color: inherit;
+      font-size: 17px;
+      line-height: 1;
+      opacity: 0.45;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: opacity 0.15s, background-color 0.15s;
+    }
+    .queue-remove:hover, .queue-remove:focus-visible { opacity: 1; background: rgba(239,68,68,0.18); }
+    .queue-slot {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 38px;
+      border-radius: 12px;
+      border: 1px dashed;
+      font-size: 11px;
+    }
+    #btn-queue[aria-expanded="true"] {
+      background: rgba(129,140,248,0.14) !important;
+      border-color: rgba(129,140,248,0.45) !important;
+    }
+
+    .drag-ghost {
+      position: fixed;
+      pointer-events: none;
+      opacity: 0.85;
+      z-index: 9999;
+      transform: rotate(2deg) scale(1.04);
+      transition: none;
+    }
+    /* T2: touch-action: none for proper long-press DnD */
+    .draggable-card {
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+      touch-action: none;
+      cursor: copy;
+    }
+    .long-press-ring {
+      position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      border: 2px solid rgba(255,255,255,0);
+      transition: border-color 0.5s ease;
+    }
+    .long-press-ring.active {
+      border-color: rgba(255,255,255,0.4);
+    }
+
+    /* T5: Theme toggle button */
+    .theme-toggle {
+      cursor: pointer;
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 9999px;
+      padding: 2px 10px;
+      font-size: 14px;
+      background: rgba(255,255,255,0.07);
+      transition: background-color 0.2s, border-color 0.3s;
+      line-height: 1.6;
+    }
+    .theme-toggle:hover { background: rgba(255,255,255,0.12); }
+
+    .del-btn { opacity: 0.28; transition: opacity 0.2s, background 0.2s; }
+    .del-btn:hover { opacity: 1; background: rgba(239,68,68,0.22) !important; border-color: rgba(239,68,68,0.55) !important; }
+
+    /* On a touch device the whole card opens the console, so the 💬 button
+       would be a second control for the same action. Pointer-based desktops
+       keep it: there the card tap focuses the terminal instead, and this is
+       the only way in.
+       Must stay in step with isMobile() in the card tap handler — no width
+       test in either, or rotating a phone changes what its cards do.
+       !important: the button carries an inline display:flex. */
+    @media (pointer: coarse) {
+      .console-btn { display: none !important; }
+    }
+
+    [data-session-name]:focus { outline: 2px solid rgba(129,140,248,0.85); outline-offset: 2px; }
+    [data-session-name]:focus-visible { outline: 2px solid rgba(129,140,248,0.85); outline-offset: 2px; }
+  </style>
+  <!-- Alpine.js CSP build (eval-free) — vendored fallback if CDN fails -->
+  <script nonce="{{ csp_nonce }}" src="/static/js/control-token.js?v={{ asset_v }}"></script>
+  <link rel="stylesheet" href="/static/board-start.css?v={{ asset_v }}">
+  <link rel="stylesheet" href="/static/reading.css?v={{ asset_v }}">
+  <script nonce="{{ csp_nonce }}" src="/static/js/choice-panel.js?v={{ asset_v }}"></script>
+  <script nonce="{{ csp_nonce }}" src="/static/js/reading.js?v={{ asset_v }}"></script>
+  <link rel="stylesheet" href="/static/result-feed.css?v={{ asset_v }}">
+  <script nonce="{{ csp_nonce }}" src="/static/js/result-feed.js?v={{ asset_v }}"></script>
+  <link rel="stylesheet" href="/static/tech-help.css?v={{ asset_v }}">
+  <script nonce="{{ csp_nonce }}" src="/static/js/appearance.js?v={{ asset_v }}"></script>
+  <script nonce="{{ csp_nonce }}" src="/static/js/tech-help.js?v={{ asset_v }}"></script>
+  <script nonce="{{ csp_nonce }}" src="/static/js/session-models.js?v={{ asset_v }}"></script>
+  <script nonce="{{ csp_nonce }}" src="/static/js/session-control.js?v={{ asset_v }}"></script>
+  <script nonce="{{ csp_nonce }}" src="/static/js/session-create.js?v={{ asset_v }}"></script>
+  <script nonce="{{ csp_nonce }}" src="/static/js/history-folders.js?v={{ asset_v }}"></script>
+  <script nonce="{{ csp_nonce }}"
+          src="/static/vendor/alpine.csp.min.js" defer></script>
+</head>
+<body class="min-h-screen" style="background: radial-gradient(ellipse 80% 50% at 50% 0%, #1a1530 0%, #0f0d14 60%), #0f0d14; color: #e2dff0;">
+
+  <header id="app-header" class="px-4 py-3 flex flex-wrap items-center justify-between gap-y-2" style="background: linear-gradient(180deg, rgba(22,18,31,0.95) 0%, rgba(15,13,20,0.8) 100%); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid rgba(255,255,255,0.06); transition: background 0.4s ease, border-color 0.4s ease;">
+    <div class="flex items-center gap-3 min-w-0">
+      <h1 id="app-title" class="text-lg font-semibold tracking-tight">CTB Dashboard</h1>
+      <span id="badge-count" class="text-xs px-2.5 py-0.5 rounded-full" style="background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.1); transition: background 0.3s, border-color 0.3s, color 0.3s;">0 sessions</span>
+      <span id="board-gaze" class="ctb-gaze" style="display:none;"></span>
+      <button id="btn-copy-names" class="hidden hover:bg-white/10 text-xs px-2.5 py-0.5 rounded-full transition-colors cursor-pointer" style="background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.1);" title="Copy session names to clipboard">Copy Names</button>
+    </div>
+    <div class="flex items-center gap-2 text-xs" style="color: #8b85a0;">
+      <button id="btn-theme" class="theme-toggle" title="Toggle light/dark theme" aria-label="Toggle light/dark theme">🌙</button>
+      <span id="conn-status" class="flex items-center gap-1">
+        <span id="conn-dot" class="inline-block w-2 h-2 rounded-full bg-gray-600"></span>
+        Connecting...
+      </span>
+      <span id="last-update" class="hidden">Updated <time></time></span>
+      <button id="btn-notif" class="hover:bg-white/10 px-2 py-0.5 rounded-full transition-colors cursor-pointer" style="background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.1);" title="Toggle completion alerts">OFF</button>
+    </div>
+  </header>
+
+  <div id="filter-bar" class="px-5 pt-3 flex flex-wrap items-center gap-2">
+    <button data-preferred-agent="{{ 'codex' if available_agents|default([]) == ['codex'] else 'claude' }}" id="btn-new-session" class="hover:bg-white/10 text-xs px-2.5 py-0.5 rounded-full transition-colors cursor-pointer flex-shrink-0" style="background: rgba(129,140,248,0.18); border: 1px solid rgba(129,140,248,0.45);" title="새 세션 시작 (N / Ctrl+N) — 프로젝트 / 워크트리 선택">+ 새 세션</button>
+    <button id="btn-find-session" class="hover:bg-white/10 text-xs px-2.5 py-0.5 rounded-full transition-colors cursor-pointer flex-shrink-0" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);" title="세션 검색 (F / Ctrl+F) — 고르면 그 세션 콘솔이 열립니다">🔎 세션 검색</button>
+    <button id="btn-next-idle" type="button" class="hover:bg-white/10 text-xs px-2.5 py-0.5 rounded-full transition-colors cursor-pointer flex-shrink-0" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);" title="작업중이 아닌 가장 앞 세션 열기 (Ctrl/Cmd+\)" aria-label="작업중이 아닌 가장 앞 세션으로 이동">⏭ 다음</button>
+    <button id="btn-tech-help" type="button" aria-haspopup="dialog" aria-controls="ctb-tech-help" title="기술 문제 상담 및 입력 상태 점검">기술 도움</button>
+    <button id="btn-queue" type="button" aria-expanded="false" aria-controls="queue-panel" class="hover:bg-white/10 text-xs px-2.5 py-0.5 rounded-full transition-colors cursor-pointer flex-shrink-0" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);">처리 순서<span id="queue-count" style="display:none;margin-left:6px;min-width:1.6em;padding:0 5px;border-radius:99px;background:rgba(129,140,248,0.24);font-family:'JetBrains Mono',monospace;font-variant-numeric:tabular-nums;font-weight:700;text-align:center;"></span></button>
+    <div id="filter-age" class="flex items-center gap-1"></div>
+    <span id="filter-count" class="text-xs" style="color:#8b85a0;"></span>
+  </div>
+
+  <section id="queue-panel" aria-label="처리 순서" style="display:none;padding:12px 20px 0;">
+    <div id="queue-list" role="list"></div>
+    <button id="queue-prune" type="button" data-queue-prune style="display:none;margin:6px 0 0 auto;padding:3px 10px;border-radius:99px;font-size:11px;background:transparent;cursor:pointer;" title="닫힌 세션의 자리를 처리 순서에서 지웁니다"></button>
+  </section>
+
+  <main id="grid" class="p-5 grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+    <div class="col-span-full" id="empty-state">
+      <div id="board-welcome">
+        <h2>첫 작업을 시작하세요</h2>
+        <p>Claude 또는 Codex로 새 세션을 열어 보세요.<br>프로젝트는 ‘선택 안 함’으로 두셔도 됩니다.</p>
+        {% if available_agents is defined and not available_agents %}
+        <p class="no-cli">연결된 CLI가 없습니다. 터미널에서 Claude Code 또는 Codex를 설치하고 로그인해 주세요.</p>
+        {% endif %}
+        <button type="button" id="start-first">새 세션 열기</button>
+        <small>제어 키를 요청하면 이 컴퓨터의 <code>.env</code>에 있는 <code>CTB_CONTROL_SECRET</code> 값을 입력하세요.</small>
+      </div>
+      <p id="board-no-match" hidden>필터와 일치하는 세션이 없습니다.</p>
+    </div>
+  </main>
+
+  {% include "tech-help.html" %}
+  {% include "reading.html" %}
+
+  <div id="delete-modal" style="display:none;position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,0.55);backdrop-filter:blur(2px);align-items:center;justify-content:center;padding:16px;">
+    <div id="delete-modal-box" style="max-width:420px;width:100%;border-radius:18px;padding:20px;background:#1c1628;border:1px solid rgba(255,255,255,0.1);box-shadow:0 20px 60px rgba(0,0,0,0.5);">
+      <div id="delete-modal-title" style="font-size:15px;font-weight:700;margin-bottom:10px;">세션 삭제</div>
+      <div id="delete-modal-body" style="font-size:13px;line-height:1.6;color:#c9c4dc;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px;">
+        <button id="delete-modal-cancel" style="font-size:13px;padding:7px 14px;border-radius:10px;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.12);color:inherit;cursor:pointer;">취소</button>
+        <button id="delete-modal-confirm" style="font-size:13px;font-weight:600;padding:7px 14px;border-radius:10px;border:1px solid transparent;cursor:pointer;"></button>
+      </div>
+    </div>
+  </div>
+
+  <script nonce="{{ csp_nonce }}">
+    // =============================================
+    // T4/T5: Theme system
+    // =============================================
+    const THEME_KEY = 'ctb_theme';
+
+    /* Three looks: light, dark, and 양피지 -- an opt-in parchment skin that
+     * is a light theme underneath (every isDark() branch treats it as one)
+     * with its own ground, ink and seal-red accent on top. */
+    function themeMode() {
+      const stored = localStorage.getItem(THEME_KEY);
+      if (stored === 'parchment' || stored === 'dark' || stored === 'light') return stored;
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    function isDark() { return themeMode() === 'dark'; }
+    function isParchment() { return themeMode() === 'parchment'; }
+
+    function getThemeColors() {
+      if (isDark()) {
+        return {
+          bodyBg: 'radial-gradient(ellipse 80% 50% at 50% 0%, #1a1530 0%, #0f0d14 60%), #0f0d14',
+          textPrimary: '#e2dff0',
+          textSecondary: '#8b85a0',
+          textMuted: '#5a5470',
+          cardBg: 'linear-gradient(145deg,rgba(255,255,255,0.035) 0%,transparent 60%),#1c1628',
+          panelBg: '#1c1628',
+          cardBorder: 'rgba(255,255,255,0.06)',
+          cardShadowBase: '0 4px 24px rgba(0,0,0,0.35),0 1px 0 rgba(255,255,255,0.04) inset',
+          headerBg: 'linear-gradient(180deg, rgba(22,18,31,0.95) 0%, rgba(15,13,20,0.8) 100%)',
+          headerBorder: 'rgba(255,255,255,0.06)',
+          badgeBg: 'rgba(255,255,255,0.07)',
+          badgeBorder: 'rgba(255,255,255,0.1)',
+          pinBtnBg: 'rgba(255,255,255,0.05)',
+          pinBtnBorder: 'rgba(255,255,255,0.08)',
+          sectionLabelPinned: '#e8c96d',
+          sectionLabelOthers: '#5a5470',
+          emptyBorder: 'rgba(255,255,255,0.1)',
+          emptyText: 'rgba(255,255,255,0.15)',
+          quadLabelColor: 'rgba(255,255,255,0.45)',
+          metaThemeColor: '#0f0d14',
+          /* The parts the browser paints, not us: the scrollbar troughs and,
+           * in an installed desktop app, the title bar. Left alone they come
+           * out system grey against a near-black page. */
+          scrollTrack: 'rgba(255,255,255,0.04)',
+          scrollThumb: 'rgba(160,150,200,0.28)',
+          scrollThumbHover: 'rgba(180,170,220,0.45)',
+          freshBarGrad: 'linear-gradient(90deg,#f0a500,#fbbf24)',
+          freshBadgeBg: 'linear-gradient(135deg,#f0a500,#fbbf24)',
+          freshBadgeText: '#0f0d14',
+          freshTextColor: '#f0a500',
+          dotGlowColor: '0 0 6px currentColor',
+          ringActive: 'rgba(255,255,255,0.4)',
+          connDotOk: 'bg-emerald-400',
+          connDotFail: 'bg-red-400',
+          wtStripe: 'rgba(56,189,248,0.65)',
+          wtBranch: 'rgba(125,211,252,0.80)',
+          wtBg: 'rgba(56,189,248,0.03)',
+          groupBorder: 'rgba(125,211,252,0.55)',
+          groupBgTint: 'rgba(56,189,248,0.06)',
+          groupGlow: '0 0 0 1px rgba(56,189,248,0.25), 0 0 16px rgba(56,189,248,0.18)',
+          groupLabel: 'rgba(186,230,253,0.95)',
+          queueText: '#c7d2fe',
+          queueBadgeBg: 'rgba(129,140,248,0.18)',
+          queueBadgeBorder: 'rgba(129,140,248,0.45)',
+        };
+      }
+      if (isParchment()) {
+        /* 양피지: a real vellum tile under everything (static/img/parchment.jpg,
+         * generated, made seamless, luminance spread ~3% so small type still
+         * reads), sheets of lighter vellum for cards with a sepia hairline,
+         * ink for text, and a wax-seal red as the single accent. Worktrees
+         * take verdigris, the other pigment on an old map. */
+        return {
+          bodyBg: 'url(/static/img/parchment.jpg) left top/768px repeat, #f1e8d6',
+          textPrimary: '#2a1f14',
+          textSecondary: '#6b5a45',
+          textMuted: '#7d6a52',
+          cardBg: 'rgba(255,251,243,0.82)',
+          panelBg: '#fbf6ea',
+          cardBorder: 'rgba(90,60,30,0.22)',
+          cardShadowBase: '0 1px 2px rgba(70,45,20,0.10),0 10px 26px rgba(70,45,20,0.10)',
+          headerBg: 'linear-gradient(180deg, rgba(246,239,225,0.94) 0%, rgba(241,232,214,0.86) 100%)',
+          headerBorder: 'rgba(90,60,30,0.22)',
+          badgeBg: 'rgba(90,60,30,0.07)',
+          badgeBorder: 'rgba(90,60,30,0.22)',
+          pinBtnBg: 'rgba(90,60,30,0.07)',
+          pinBtnBorder: 'rgba(90,60,30,0.22)',
+          sectionLabelPinned: '#7b2d26',
+          sectionLabelOthers: '#7d6a52',
+          emptyBorder: 'rgba(90,60,30,0.28)',
+          emptyText: 'rgba(42,31,20,0.5)',
+          quadLabelColor: 'rgba(42,31,20,0.72)',
+          metaThemeColor: '#f1e8d6',
+          scrollTrack: 'rgba(90,60,30,0.06)',
+          scrollThumb: 'rgba(90,60,30,0.28)',
+          scrollThumbHover: 'rgba(90,60,30,0.45)',
+          freshBarGrad: 'linear-gradient(90deg,#7b2d26,#a2433a)',
+          freshBadgeBg: 'linear-gradient(135deg,#7b2d26,#a2433a)',
+          freshBadgeText: '#fff8ea',
+          freshTextColor: '#7b2d26',
+          dotGlowColor: '0 0 4px currentColor',
+          ringActive: 'rgba(123,45,38,0.45)',
+          connDotOk: 'bg-emerald-700',
+          connDotFail: 'bg-red-700',
+          wtStripe: 'rgba(63,111,94,0.6)',
+          wtBranch: 'rgba(47,86,72,0.9)',
+          wtBg: 'rgba(63,111,94,0.05)',
+          groupBorder: 'rgba(63,111,94,0.5)',
+          groupBgTint: 'rgba(63,111,94,0.06)',
+          groupGlow: '0 0 0 1px rgba(63,111,94,0.22), 0 0 14px rgba(63,111,94,0.16)',
+          groupLabel: 'rgba(38,70,58,0.95)',
+          queueText: '#7b2d26',
+          queueBadgeBg: 'rgba(123,45,38,0.08)',
+          queueBadgeBorder: 'rgba(123,45,38,0.35)',
+        };
+      }
+      /* Light: a cool, near-monochrome ground with one blue accent. The
+       * warm-paper-and-brass palette it replaces read as dated the moment it
+       * sat next to anything native; slate neutrals and white cards read as
+       * the same product as the dark board. */
+      return {
+        bodyBg: 'radial-gradient(ellipse 80% 40% at 50% 0%, #ffffff 0%, #f3f4f6 70%), #f3f4f6',
+        textPrimary: '#111827',
+        textSecondary: '#4b5563',
+        textMuted: '#9ca3af',
+        cardBg: '#ffffff',
+        panelBg: '#ffffff',
+        cardBorder: 'rgba(17,24,39,0.07)',
+        cardShadowBase: '0 1px 2px rgba(16,24,40,0.05),0 8px 24px rgba(16,24,40,0.06)',
+        headerBg: 'linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(243,244,246,0.86) 100%)',
+        headerBorder: 'rgba(17,24,39,0.07)',
+        badgeBg: 'rgba(17,24,39,0.05)',
+        badgeBorder: 'rgba(17,24,39,0.08)',
+        pinBtnBg: 'rgba(17,24,39,0.05)',
+        pinBtnBorder: 'rgba(17,24,39,0.08)',
+        sectionLabelPinned: '#1d4ed8',
+        sectionLabelOthers: '#9ca3af',
+        emptyBorder: 'rgba(17,24,39,0.12)',
+        emptyText: 'rgba(17,24,39,0.3)',
+        quadLabelColor: 'rgba(17,24,39,0.5)',
+        metaThemeColor: '#f3f4f6',
+        scrollTrack: 'rgba(17,24,39,0.04)',
+        scrollThumb: 'rgba(17,24,39,0.22)',
+        scrollThumbHover: 'rgba(17,24,39,0.38)',
+        freshBarGrad: 'linear-gradient(90deg,#2563eb,#3b82f6)',
+        freshBadgeBg: 'linear-gradient(135deg,#2563eb,#3b82f6)',
+        freshBadgeText: '#ffffff',
+        freshTextColor: '#1d4ed8',
+        dotGlowColor: '0 0 4px currentColor',
+        ringActive: 'rgba(37,99,235,0.45)',
+        connDotOk: 'bg-emerald-500',
+        connDotFail: 'bg-red-500',
+        wtStripe: 'rgba(37,99,235,0.5)',
+        wtBranch: 'rgba(29,78,216,0.85)',
+        wtBg: 'rgba(37,99,235,0.03)',
+        groupBorder: 'rgba(37,99,235,0.45)',
+        groupBgTint: 'rgba(37,99,235,0.05)',
+        groupGlow: '0 0 0 1px rgba(37,99,235,0.18), 0 0 14px rgba(37,99,235,0.14)',
+        groupLabel: 'rgba(30,64,175,0.95)',
+        queueText: '#3730a3',
+        queueBadgeBg: 'rgba(79,70,229,0.08)',
+        queueBadgeBorder: 'rgba(79,70,229,0.30)',
+      };
+    }
+
+    function getStateConfig() {
+      if (isDark()) {
+        return {
+          working:           { label: 'Working',       dot: 'bg-emerald-400 breathe-dot', border: 'border-emerald-500/30', glow: '0 0 20px rgba(52,211,153,0.15)' },
+          waiting:           { label: 'Waiting Input', dot: 'bg-amber-400 breathe-dot',   border: 'border-amber-500/30',   glow: '0 0 20px rgba(240,165,0,0.18)' },
+          stuck_after_agent: { label: '응답 없음',      dot: 'bg-orange-400 breathe-dot',  border: 'border-orange-500/40',  glow: '0 0 22px rgba(251,146,60,0.25)' },
+          idle:              { label: 'Idle',          dot: 'bg-gray-500',                border: 'border-gray-700/50',    glow: '0 0 12px rgba(139,133,160,0.08)' },
+          error:             { label: 'Error',         dot: 'bg-red-400 breathe-dot',     border: 'border-red-500/30',     glow: '0 0 20px rgba(251,113,133,0.15)' },
+          context_limit:     { label: 'Context Limit', dot: 'bg-rose-400 breathe-dot',    border: 'border-rose-500/30',    glow: '0 0 20px rgba(251,113,133,0.15)' },
+          unknown:           { label: 'Unknown',       dot: 'bg-slate-500',               border: 'border-slate-700/50',   glow: '0 0 12px rgba(139,133,160,0.05)' },
+        };
+      }
+      // e014-T2: stronger light mode glow + borderColor emphasis (WCAG 3:1 vs #fdf8f2)
+      return {
+        working:           { label: 'Working',       dot: 'bg-emerald-500 breathe-dot', border: 'border-emerald-400/25', glow: '0 0 20px rgba(34,185,138,0.20)',  borderColor: '#16a085' },
+        waiting:           { label: 'Waiting Input', dot: 'bg-amber-500 breathe-dot',   border: 'border-amber-400/25',   glow: '0 0 20px rgba(192,138,32,0.22)',  borderColor: '#c08a20' },
+        stuck_after_agent: { label: '응답 없음',      dot: 'bg-orange-500 breathe-dot',  border: 'border-orange-400/30',  glow: '0 0 22px rgba(220,110,20,0.28)',  borderColor: '#d06010' },
+        idle:              { label: 'Idle',          dot: 'bg-stone-400',               border: 'border-stone-300/30',   glow: 'none',                            borderColor: null },
+        error:             { label: 'Error',         dot: 'bg-red-500 breathe-dot',     border: 'border-red-400/20',     glow: '0 0 20px rgba(192,50,43,0.18)',   borderColor: '#c0392b' },
+        context_limit:     { label: 'Context Limit', dot: 'bg-rose-500 breathe-dot',    border: 'border-rose-400/20',    glow: '0 0 20px rgba(192,50,43,0.18)',   borderColor: '#c0392b' },
+        unknown:           { label: 'Unknown',       dot: 'bg-stone-400',               border: 'border-stone-300/20',   glow: 'none',                            borderColor: null },
+      };
+    }
+
+    function getQuadConfig() {
+      if (isDark()) {
+        return {
+          Q1: { tint: 'rgba(251,113,133,0.06)', border: 'rgba(251,113,133,0.15)' },
+          Q2: { tint: 'rgba(240,165,0,0.06)',   border: 'rgba(240,165,0,0.15)' },
+          Q3: { tint: 'rgba(96,165,250,0.06)',  border: 'rgba(96,165,250,0.15)' },
+          Q4: { tint: 'rgba(139,133,160,0.06)', border: 'rgba(139,133,160,0.15)' },
+        };
+      }
+      return {
+        Q1: { tint: 'rgba(220,100,90,0.07)',  border: 'rgba(220,100,90,0.18)' },
+        Q2: { tint: 'rgba(217,119,6,0.06)',    border: 'rgba(217,119,6,0.16)' },
+        Q3: { tint: 'rgba(37,99,235,0.05)',    border: 'rgba(37,99,235,0.14)' },
+        Q4: { tint: 'rgba(107,114,128,0.06)',  border: 'rgba(107,114,128,0.16)' },
+      };
+    }
+
+    // T5: Apply theme to document
+    function applyTheme() {
+      const t = getThemeColors();
+      const dark = isDark();
+
+      document.body.style.background = t.bodyBg;
+      document.body.style.color = t.textPrimary;
+      /* The one typographic move the skin makes: the masthead in a Korean
+       * serif. Body and data stay in the sans the board is read in. */
+      const title = document.getElementById('app-title');
+      if (title) {
+        title.style.fontFamily = isParchment() ? "'Nanum Myeongjo', serif" : '';
+        title.style.fontWeight = isParchment() ? '800' : '';
+        title.style.letterSpacing = isParchment() ? '0.01em' : '';
+      }
+
+      const header = document.getElementById('app-header');
+      header.style.background = t.headerBg;
+      header.style.borderBottom = '1px solid ' + t.headerBorder;
+
+      const badge = document.getElementById('badge-count');
+      badge.style.background = t.badgeBg;
+      badge.style.borderColor = t.badgeBorder;
+      badge.style.color = t.textSecondary;
+
+      const btnTheme = document.getElementById('btn-theme');
+      btnTheme.textContent = dark ? '🌙' : isParchment() ? '📜' : '☀️';
+      btnTheme.title = '테마: ' + (dark ? '다크' : isParchment() ? '양피지' : '라이트') + ' — 눌러서 바꾸기';
+      btnTheme.style.background = t.badgeBg;
+      btnTheme.style.borderColor = t.badgeBorder;
+
+      document.querySelector('meta[name="theme-color"]').content = t.metaThemeColor;
+
+      /* color-scheme is what makes the browser's OWN chrome follow the page --
+       * the scrollbar trough and its buttons, the form controls, the flash of
+       * background before paint. Without it a near-black board sits inside a
+       * light-grey scrollbar. The custom properties below then restyle the bar
+       * itself; color-scheme still matters, because it is what the parts CSS
+       * cannot reach go by. */
+      const rootEl = document.documentElement;
+      rootEl.style.colorScheme = dark ? 'dark' : 'light';
+      rootEl.style.setProperty('--scroll-track', t.scrollTrack);
+      rootEl.style.setProperty('--scroll-thumb', t.scrollThumb);
+      rootEl.style.setProperty('--scroll-thumb-hover', t.scrollThumbHover);
+
+      // Update CSS custom properties for animations
+      const root = document.documentElement;
+      if (dark) {
+        root.style.setProperty('--glow-fresh-lo', 'rgba(240,165,0,0.15)');
+        root.style.setProperty('--glow-fresh-hi', 'rgba(240,165,0,0.28)');
+        root.style.setProperty('--glow-fresh-ring-lo', 'rgba(240,165,0,0.2)');
+        root.style.setProperty('--glow-fresh-ring-hi', 'rgba(240,165,0,0.4)');
+        root.style.setProperty('--glow-fresh-inset-lo', 'rgba(240,165,0,0.03)');
+        root.style.setProperty('--glow-fresh-inset-hi', 'rgba(240,165,0,0.06)');
+        root.style.setProperty('--glow-work-lo', 'rgba(52,211,153,0.15)');
+        root.style.setProperty('--glow-work-hi', 'rgba(52,211,153,0.30)');
+        root.style.setProperty('--glow-work-ring-lo', 'rgba(52,211,153,0.25)');
+        root.style.setProperty('--glow-work-ring-hi', 'rgba(52,211,153,0.50)');
+      } else if (isParchment()) {
+        root.style.setProperty('--glow-fresh-lo', 'rgba(123,45,38,0.25)');
+        root.style.setProperty('--glow-fresh-hi', 'rgba(123,45,38,0.45)');
+        root.style.setProperty('--glow-fresh-ring-lo', 'rgba(123,45,38,0.30)');
+        root.style.setProperty('--glow-fresh-ring-hi', 'rgba(123,45,38,0.50)');
+        root.style.setProperty('--glow-fresh-inset-lo', 'rgba(123,45,38,0.05)');
+        root.style.setProperty('--glow-fresh-inset-hi', 'rgba(123,45,38,0.10)');
+        root.style.setProperty('--glow-work-lo', 'rgba(47,111,80,0.18)');
+        root.style.setProperty('--glow-work-hi', 'rgba(47,111,80,0.36)');
+        root.style.setProperty('--glow-work-ring-lo', 'rgba(47,111,80,0.28)');
+        root.style.setProperty('--glow-work-ring-hi', 'rgba(47,111,80,0.50)');
+      } else {
+        // e014-T2: stronger light mode glow values for visibility
+        root.style.setProperty('--glow-fresh-lo', 'rgba(37,99,235,0.30)');
+        root.style.setProperty('--glow-fresh-hi', 'rgba(37,99,235,0.50)');
+        root.style.setProperty('--glow-fresh-ring-lo', 'rgba(37,99,235,0.35)');
+        root.style.setProperty('--glow-fresh-ring-hi', 'rgba(37,99,235,0.55)');
+        root.style.setProperty('--glow-fresh-inset-lo', 'rgba(37,99,235,0.06)');
+        root.style.setProperty('--glow-fresh-inset-hi', 'rgba(37,99,235,0.12)');
+        root.style.setProperty('--glow-work-lo', 'rgba(34,185,138,0.25)');
+        root.style.setProperty('--glow-work-hi', 'rgba(34,185,138,0.45)');
+        root.style.setProperty('--glow-work-ring-lo', 'rgba(34,185,138,0.30)');
+        root.style.setProperty('--glow-work-ring-hi', 'rgba(34,185,138,0.55)');
+      }
+
+      // Re-render if we have data
+      if (lastSSEData) render(lastSSEData);
+      /* The console sheet paints from its own palette; tell it to re-read. */
+      document.dispatchEvent(new CustomEvent('ctb-theme'));
+    }
+
+    window.ctbThemeChoice = {
+      current: themeMode,
+      set(mode) {
+        if (!['light','dark','parchment'].includes(mode)) return;
+        if (mode !== themeMode()) {
+          localStorage.setItem(THEME_KEY, mode);
+          applyTheme();
+        }
+      }
+    };
+
+    // T5: Toggle handler
+    document.getElementById('btn-theme').addEventListener('click', () => {
+      /* light → dark → 양피지 → light */
+      const mode = themeMode();
+      const newTheme = mode === 'light' ? 'dark' : mode === 'dark' ? 'parchment' : 'light';
+      localStorage.setItem(THEME_KEY, newTheme);
+      applyTheme();
+    });
+
+    // =============================================
+    // Server-backed pin system (shared across all clients)
+    // =============================================
+    const QUAD_LABELS = {
+      Q1: '긴급+중요', Q2: '중요', Q3: '긴급', Q4: '일반'
+    };
+    const QUAD_DOTS = { Q1: '🔴', Q2: '🟡', Q3: '🔵', Q4: '⚪' };
+
+    // `queue` rides along with the quadrants: the order the user means to
+    // deal with sessions in, one list for the whole board. Anything that
+    // copies the set has to copy it too -- a copy without it is a set with
+    // an empty queue, and the next pin change would write that back.
+    let _quadsCache = { Q1: [], Q2: [], Q3: [], Q4: [], queue: [] };
+    let _pinnedLoaded = false;
+    // Set by render(): every live session by name, and the number each queued
+    // one wears (_queueNumbers). The panel, the cards and the console all
+    // read these, so the numbers agree everywhere.
+    let _queueByName = {};
+    let _queueNum = {};
+
+    function _cloneQuads(q) {
+      return { Q1: [...q.Q1], Q2: [...q.Q2], Q3: [...q.Q3], Q4: [...q.Q4], queue: [...(q.queue || [])] };
+    }
+
+    function getQuadrants() {
+      return _quadsCache;
+    }
+
+    // A pin change is a read-modify-write of the whole set, so two of them must
+    // never overlap. Serialising only the writes was not enough: both clicks
+    // could still be inside their read when the other wrote, so each rebuilt
+    // from the same older copy and the second overwrote the first. Everything
+    // that touches the set goes through one queue.
+    let _pinOps = Promise.resolve();
+    // How many taps are painted but not yet acknowledged. A background read
+    // must not pull the screen back to a state the server has not been told
+    // about yet.
+    let _pinOpsPending = 0;
+
+    async function _fetchPins() {
+      // Raw read. Never awaits the queue -- it runs inside it. Hands back what
+      // the server holds; whether to show it is the caller's decision.
+      try {
+        // no-store, not just because the server now says so: a response
+        // already sitting in the phone's cache from before that header
+        // existed would still be served from it.
+        const r = await fetch('/api/pinned', { cache: 'no-store' });
+        const data = await r.json();
+        if (data && data.Q1 && data.Q2 && data.Q3 && data.Q4) {
+          _pinnedLoaded = true;
+          window.ctbPinsLoaded = true;
+          window.dispatchEvent(new CustomEvent('ctb:pins-loaded'));
+          if (_pinOpsPending === 0) _quadsCache = data;
+          return data;
+        }
+      } catch (_) { /* keep whatever we had */ }
+      return null;
+    }
+
+    // VSCode webview: its port proxy forwards only GET, so a POST from inside
+    // the panel never reaches the server -- it dies as a network error, which
+    // is why pinning worked on the phone and not here. Hand the write to the
+    // extension host, which talks to the server directly, exactly as delete
+    // already does.
+    let _pinBridgeSeq = 0;
+    const _pinBridgePending = new Map();
+    window.addEventListener('message', (e) => {
+      const m = e.data;
+      if (!m || m.type !== 'pinnedResult') return;
+      const settle = _pinBridgePending.get(m.requestId);
+      if (!settle) return;
+      _pinBridgePending.delete(m.requestId);
+      settle(m);
+    });
+
+    function _writePinsViaVscode(q) {
+      return new Promise((resolve) => {
+        const requestId = ++_pinBridgeSeq;
+        _pinBridgePending.set(requestId, resolve);
+        _vscodeApi.postMessage({ type: 'setPinned', requestId, quads: q });
+        // An extension host that never answers must not wedge the pin queue.
+        setTimeout(() => {
+          if (_pinBridgePending.delete(requestId)) {
+            resolve({ ok: false, error: '확장 호스트가 응답하지 않습니다 (8초). 확장을 최신 버전으로 올리고 창을 새로고침하세요.' });
+          }
+        }, 8000);
+      });
+    }
+
+    async function _writePins(q) {
+      // Refuse to overwrite server state before initial load completes --
+      // otherwise a render() before /api/pinned resolves would POST an empty
+      // cache and wipe persisted pins for every client.
+      if (!_pinnedLoaded) return { ok: false, error: '핀 목록을 아직 읽지 못했습니다' };
+      if (_vscodeApi) {
+        const res = await _writePinsViaVscode(q);
+        return res.ok ? { ok: true, data: res.data || q }
+                      : { ok: false, error: res.error || '확장 호스트 오류' };
+      }
+      let r;
+      try {
+        r = await ctbControl.send('/api/pinned', {
+          method: 'POST',
+          body: JSON.stringify(q),
+        });
+      } catch (e) {
+        return { ok: false, error: '네트워크 오류' };
+      }
+      if (!r.ok) {
+        return { ok: false, error: r.status === 403
+          ? '제어 토큰이 없거나 거부되었습니다'
+          : r.status === 503
+            ? '서버에서 제어 기능이 꺼져 있습니다'
+            : `HTTP ${r.status}` };
+      }
+      // The response is the authoritative set; take it rather than assume.
+      const server = await r.json().catch(() => null);
+      return { ok: true, data: (server && server.Q1) ? server : q };
+    }
+
+    // Say it on screen. alert() would block the queue and stack up on every
+    // retry; this is one line that fades.
+    // One fixed-position toast, reused for any brief board-level message
+    // (pin write failures, session close results) -- alert() would block
+    // the pin queue and stack up on every retry; this is one line that fades.
+    function showToast(msg, danger) {
+      let el = document.getElementById('board-toast');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'board-toast';
+        el.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);'
+          + 'z-index:9999;max-width:90vw;padding:10px 16px;border-radius:10px;'
+          + 'color:#fff;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,0.35);';
+        document.body.appendChild(el);
+      }
+      el.style.background = danger ? '#7f1d1d' : '#14532d';
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => { el.style.display = 'none'; }, 6000);
+    }
+
+    function pinWriteFailed(msg) {
+      showToast(msg, true);
+    }
+
+    function _queuePins(job) {
+      _pinOps = _pinOps.then(job).catch(() => {});
+      return _pinOps;
+    }
+
+    function refreshPinned() {
+      return _queuePins(_fetchPins);
+    }
+
+    let _pinnedCheckedAt = 0;
+    // Called from every path that feeds the board -- the stream, the fallback
+    // poll, coming back to the page -- not just the stream: an iPhone PWA's
+    // EventSource often comes back from the background neither delivering nor
+    // erroring, so nothing reconnects and the stream path never runs.
+    // `force` skips the throttle; so does never having read the set at all,
+    // since a board drawn from no pins shows every card unpinned.
+    function maybeRefreshPinned(force) {
+      const now = Date.now();
+      if (!force && _pinnedLoaded && now - _pinnedCheckedAt < 10000) return;
+      _pinnedCheckedAt = now;
+      const before = JSON.stringify(_quadsCache);
+      refreshPinned().then(function () {
+        if (JSON.stringify(_quadsCache) !== before && lastSSEData) render(lastSSEData);
+      });
+    }
+
+    function getPinned() {
+      const q = _quadsCache;
+      return new Set([...q.Q1, ...q.Q2, ...q.Q3, ...q.Q4]);
+    }
+
+    // Which quadrant each pinned session sits in. The grid tints a card by its
+    // importance and the console rail paints its chips the same hue.
+    function _quadOfMap() {
+      const out = {};
+      const quads = getQuadrants();
+      for (const qid of ['Q1', 'Q2', 'Q3', 'Q4']) {
+        for (const n of quads[qid] || []) out[n] = qid;
+      }
+      return out;
+    }
+
+    // The quadrants by name, never Object.keys: the set also holds the
+    // queue, and a session can be queued without being pinned.
+    function getSessionQuadrant(name) {
+      for (const qid of ['Q1', 'Q2', 'Q3', 'Q4']) {
+        if ((_quadsCache[qid] || []).includes(name)) return qid;
+      }
+      return null;
+    }
+
+    // Unpinning or moving a session leaves its place in the queue alone:
+    // importance and order are separate decisions.
+    function _removeFromQuads(q, name) {
+      let found = false;
+      for (const qid of ['Q1', 'Q2', 'Q3', 'Q4']) {
+        const idx = q[qid].indexOf(name);
+        if (idx !== -1) { q[qid].splice(idx, 1); found = true; }
+      }
+      return found;
+    }
+
+    // One pin change: paint it immediately, reconcile behind the tap.
+    //
+    // The wait used to be on screen -- a tap sat there through a read and a
+    // write before anything moved, which over the tailnet from a phone is most
+    // of a second of nothing. Both round trips now happen after the pin has
+    // already flipped.
+    //
+    // `apply` states the intent (pin this / unpin this / move this here)
+    // rather than a finished snapshot, so the queued half can re-apply it to
+    // whatever the server holds by then. A change another client made in
+    // between survives instead of being overwritten.
+    function _pinChange(apply) {
+      const rollback = _quadsCache;
+      _quadsCache = apply(_cloneQuads(_quadsCache));
+      if (lastSSEData) render(lastSSEData);
+      _pinOpsPending++;
+      return _queuePins(async () => {
+        try {
+          const server = await _fetchPins();
+          const res = await _writePins(apply(_cloneQuads(server || rollback)));
+          // Only the last outstanding tap touches the screen, and whether this
+          // is the last one can only be answered here, at the end: taps made
+          // while this one was in flight are the whole point. Asking on the
+          // way in made the first of three rapid taps adopt a server set that
+          // knew nothing of the other two, and the pins already drawn blinked
+          // out until the third tap landed.
+          const last = _pinOpsPending === 1;
+          if (!res.ok) {
+            if (last) _quadsCache = server || rollback;
+            pinWriteFailed('핀 저장 실패 — ' + res.error);
+          } else if (last) {
+            _quadsCache = res.data;
+          }
+          if (last && lastSSEData) render(lastSSEData);
+          // Hand the outcome back: a caller that reports success on its own
+          // (the console's importance menu) has no other way to know the
+          // write was rolled back.
+          return res.ok;
+        } finally {
+          _pinOpsPending--;
+        }
+      });
+    }
+
+    function togglePin(name) {
+      const pinning = !getPinned().has(name);
+      return _pinChange((q) => {
+        _removeFromQuads(q, name);
+        if (pinning) q.Q2.push(name);
+        return q;
+      });
+    }
+
+    // A session already in that quadrant stays where it is: a card dropped
+    // back on its own quadrant, or the console re-picking the importance it
+    // already has, changes nothing and so writes nothing. The array order
+    // inside a quadrant means nothing any more -- the queue is the order.
+    function moveToQuadrant(name, targetQ) {
+      if ((_quadsCache[targetQ] || []).includes(name)) return Promise.resolve(true);
+      return _pinChange((q) => {
+        _removeFromQuads(q, name);
+        q[targetQ].push(name);
+        return q;
+      });
+    }
+
+    // Put `name` in the queue just before `before`, or at the end when there
+    // is no `before`. Anchored to a name rather than an index, for the reason
+    // _pinChange re-applies intents at all: by the time the write goes out
+    // another client may have changed the queue, and an index would point at
+    // whatever slid into that slot. An anchor that has gone appends. Names of
+    // sessions that no longer exist keep their places -- a closed session can
+    // be restored, and it comes back where it was.
+    function _queueInsert(q, name, before) {
+      const queue = (q.queue || []).filter(n => n !== name);
+      const at = before && before !== name ? queue.indexOf(before) : -1;
+      if (at === -1) queue.push(name);
+      else queue.splice(at, 0, name);
+      q.queue = queue;
+      return q;
+    }
+
+    function _queueRemove(q, name) {
+      q.queue = (q.queue || []).filter(n => n !== name);
+      return q;
+    }
+
+    // Queued names with no live session, each once. They stay stored on
+    // purpose -- a closed session restored with Alt+Shift+Q comes back in its
+    // place -- but nothing would ever take them out, so the panels offer to.
+    function _queueDead(queue, byName) {
+      const out = [];
+      for (const name of queue || []) {
+        if (!byName[name] && !out.includes(name)) out.push(name);
+      }
+      return out;
+    }
+
+    // Take out the names that were dead when the user asked, unless they have
+    // come back since: `byName` is read when this is re-applied to the
+    // server's copy, not when it was clicked. Names added meanwhile were
+    // never in `dead` and stay.
+    function _queuePrune(q, dead, byName) {
+      // A snapshot with no sessions at all is a missed poll, not every
+      // session ending: it proves nothing about any name, so nothing goes.
+      if (!Object.keys(byName).length) return q;
+      const gone = new Set(dead.filter(n => !byName[n]));
+      q.queue = (q.queue || []).filter(n => !gone.has(n));
+      return q;
+    }
+
+    // How many snapshots in a row each queued name has been missing from.
+    // A name counts as closed only after two: one gap is a poll that missed
+    // it, or a session restored a moment ago that the next poll will show.
+    let _queueMissing = {};
+    let _queueMissingSeen = null;
+
+    function _countQueueMissing(data) {
+      // A snapshot is a server poll, not an object: an SSE reconnect re-sends
+      // the cached state and the poll fallback can return the same poll, and
+      // counting those twice would offer a session as closed after one miss.
+      const stamp = (data && data.updated_at) || data;
+      if (stamp === _queueMissingSeen) return;
+      _queueMissingSeen = stamp;
+      if (!Object.keys(_queueByName).length) return;   // a missed poll proves nothing
+      const next = {};
+      for (const n of _queueDead(_quadsCache.queue, _queueByName)) next[n] = (_queueMissing[n] || 0) + 1;
+      _queueMissing = next;
+    }
+
+    // The closed sessions the panels offer to clear: none while the list is
+    // empty, and only names missing from two snapshots running.
+    function _queueDeadConfirmed() {
+      if (!Object.keys(_queueByName).length) return [];
+      return _queueDead(_quadsCache.queue, _queueByName).filter(n => (_queueMissing[n] || 0) >= 2);
+    }
+
+    function queuePrune() {
+      const dead = _queueDeadConfirmed();
+      if (!dead.length) return Promise.resolve(true);
+      return _pinChange((q) => _queuePrune(q, dead, _queueByName));
+    }
+
+    // Both write only when the queue actually changes: a row dropped back in
+    // its own slot is not a pin write.
+    function _queueChange(edit) {
+      const next = edit(_cloneQuads(_quadsCache));
+      if (JSON.stringify(next.queue) === JSON.stringify(_quadsCache.queue || [])) return Promise.resolve(true);
+      return _pinChange(edit);
+    }
+
+    function queueInsert(name, before) {
+      return _queueChange((q) => _queueInsert(q, name, before));
+    }
+
+    function queueRemove(name) {
+      return _queueChange((q) => _queueRemove(q, name));
+    }
+
+    // --- Notification system ---
+    const NOTIF_KEY = 'ctb_notif_enabled';
+    const NOTIF_COOLDOWN_KEY = 'ctb_notif_cooldown';
+    const NOTIF_COOLDOWN = 300;
+    function getNotifCooldowns() {
+      try { return JSON.parse(localStorage.getItem(NOTIF_COOLDOWN_KEY) || '{}'); } catch { return {}; }
+    }
+    function saveNotifCooldowns(m) {
+      try { localStorage.setItem(NOTIF_COOLDOWN_KEY, JSON.stringify(m)); } catch {}
+    }
+    let notifEnabled = localStorage.getItem(NOTIF_KEY) === 'true';
+    let audioCtx = null;
+
+    const btnNotif = document.getElementById('btn-notif');
+    // Declared before updateNotifBtn runs at load: the switch reads it.
+    let pushSubscribed = false;
+    let pushLastError = '';
+    let pushBusy = false;
+
+    // Why this browser cannot receive a push, in words the user can act on.
+    // Returns null when it can. Alerts that only fire while the page is open
+    // look identical to real ones until the phone is in your pocket, so the
+    // switch has to say which kind it is.
+    const DASHBOARD_URL = {{ dashboard_url|tojson }};
+    // Returns null when a push can be armed, otherwise {short, message}:
+    // `short` goes on the switch so the reason is visible without tapping —
+    // "ON (화면만)" alone still left us guessing which of four causes it was.
+    function pushBlockReason() {
+      // The VSCode webview reaches the dashboard through a port proxy that
+      // forwards only GET, so the subscribe POST -- and the report that would
+      // have explained the failure -- never leave the webview. The audit log
+      // has no write from it at all. Detected by the API rather than the
+      // _vscodeApi const, which is declared further down than this runs.
+      if (typeof acquireVsCodeApi === 'function') {
+        return {
+          short: 'VSCode 불가',
+          message: 'VSCode 웹뷰는 서버로 변경 요청을 보내지 못해 푸시를 등록할 수 없습니다.\n\n'
+            + '백그라운드 알림은 아이폰 홈 화면 앱이나 일반 브라우저에서 받으세요. '
+            + '여기서는 이 화면이 열려 있는 동안만 알림이 울립니다.',
+        };
+      }
+      if (!window.isSecureContext || !('serviceWorker' in navigator)) {
+        return {
+          short: 'HTTPS 필요',
+          message: 'HTTPS 주소로 열어야 백그라운드 알림을 받을 수 있습니다.'
+            + (DASHBOARD_URL
+                ? '\n\n홈 화면의 기존 아이콘을 지우고 ' + DASHBOARD_URL
+                  + ' 에서 다시 추가하세요.'
+                : ''),
+        };
+      }
+      if (!('Notification' in window)) {
+        // iOS exposes Notification only to an installed Home Screen app.
+        return {
+          short: '홈화면 필요',
+          message: '아이폰에서는 홈 화면에 추가한 뒤 그 아이콘으로 열어야 '
+            + '백그라운드 알림을 받을 수 있습니다.\n\n'
+            + '공유 → 홈 화면에 추가 → 홈 화면 아이콘으로 다시 열기',
+        };
+      }
+      if (!('PushManager' in window)) {
+        return { short: '미지원', message: '이 브라우저는 웹 푸시를 지원하지 않습니다.' };
+      }
+      if (Notification.permission === 'denied') {
+        return {
+          short: '권한 거부',
+          message: '알림 권한이 거부되어 있습니다. 기기 설정에서 이 앱의 알림을 허용해 주세요.',
+        };
+      }
+      if (Notification.permission !== 'granted') {
+        return {
+          short: '권한 필요',
+          message: '알림 권한이 아직 허용되지 않았습니다.\n\n'
+            + '스위치를 껐다가 다시 켜면 권한 요청이 뜹니다. "허용"을 눌러 주세요.',
+        };
+      }
+      // Everything a browser needs is present, so anything left is a failure
+      // during registration. Report what it actually said: this runs on a
+      // phone, where a console warning is invisible.
+      if (pushLastError) {
+        return { short: '등록 실패', message: '푸시 등록에 실패했습니다.\n\n' + pushLastError };
+      }
+      return null;
+    }
+
+    function updateNotifBtn() {
+      if (!notifEnabled) {
+        btnNotif.textContent = 'OFF';
+        btnNotif.title = 'Alerts OFF (click to enable)';
+        return;
+      }
+      // ON alone used to mean both "push is armed" and "this page only",
+      // which is exactly the confusion that made a silent phone look fine.
+      if (!pushSubscribed && pushBusy) {
+        btnNotif.textContent = 'ON (등록 중…)';
+        btnNotif.title = '푸시 등록을 시도하는 중입니다.';
+        return;
+      }
+      const blocked = pushSubscribed ? null : pushBlockReason();
+      btnNotif.textContent = pushSubscribed ? 'ON'
+        : 'ON (' + (blocked ? blocked.short : '화면만') + ')';
+      btnNotif.title = pushSubscribed
+        ? '백그라운드 알림 켜짐 (누르면 끔)'
+        : (blocked ? blocked.message : '푸시 등록 중…');
+    }
+    updateNotifBtn();
+
+    // --- Web Push -----------------------------------------------------------
+    // Everything else here is drawn by this page, so it only alerts while the
+    // page is running. A push is delivered to the service worker instead, which
+    // is the only way a completion reaches a phone with the screen off.
+    // Needs a secure context: over plain http the service worker API does not
+    // exist at all, so this quietly does nothing and the in-page alert stands.
+
+    function urlBase64ToUint8Array(base64) {
+      const padded = (base64 + '='.repeat((4 - base64.length % 4) % 4))
+        .replace(/-/g, '+').replace(/_/g, '/');
+      const raw = atob(padded);
+      return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
+    }
+
+    // Registration fails inside the browser, so the server never learns why
+    // unless we say so. Best effort: if this send is itself what failed, there
+    // is nothing further to try.
+    function reportPushFailure(stage, error) {
+      try {
+        ctbControl.send('/api/push/report', {
+          method: 'POST',
+          body: JSON.stringify({ stage: stage, error: error }),
+        }).catch(() => {});
+      } catch (_) {}
+    }
+
+    async function subscribeToPush() {
+      // iOS only exposes Notification inside an installed Home Screen PWA, so
+      // in a Safari tab this name is not merely un-permitted, it is undefined.
+      // Touching it unguarded throws, and the caller loses everything after it.
+      if (!('Notification' in window)) return false;
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) return false;
+      if (Notification.permission !== 'granted') return false;
+      pushLastError = '';
+      pushBusy = true;
+      updateNotifBtn();
+      // Every step here can hang rather than fail -- a service worker that
+      // never activates, a subscribe() the platform never settles -- and a
+      // pending promise is indistinguishable from a silent failure from the
+      // outside. Each step gets a deadline and says which one ran out, so the
+      // phone can report where it stopped instead of just staying quiet.
+      const step = (label, promise, ms) => Promise.race([
+        promise,
+        new Promise((_, reject) => setTimeout(
+          () => reject(new Error(label + ' 단계에서 응답 없음 (' + (ms / 1000) + '초 초과)')), ms)),
+      ]);
+      try {
+        const reg = await step('서비스워커 준비', navigator.serviceWorker.ready, 10000);
+        let sub = await step('기존 구독 조회', reg.pushManager.getSubscription(), 10000);
+        if (!sub) {
+          const key = (await (await fetch('/api/push/public-key')).json()).key;
+          sub = await step('푸시 구독 생성', reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(key),
+          }), 20000);
+        }
+        const res = await step('서버 등록', ctbControl.send('/api/push/subscribe', {
+          method: 'POST',
+          body: JSON.stringify(sub.toJSON()),
+        }), 15000);
+        pushSubscribed = res.ok;
+        if (!res.ok) {
+          // A number alone is not a cause. 403 here means this browser has no
+          // valid control token -- which is how VSCode's webview failed, while
+          // reporting nothing because only the catch below reported.
+          pushLastError = res.status === 403
+            ? '컨트롤 토큰이 없거나 잘못되었습니다 (403). 변경 조작을 한 번 해서 토큰을 입력하세요.'
+            : '서버 응답 ' + res.status;
+          reportPushFailure('subscribe-response', pushLastError);
+        }
+        return res.ok;
+      } catch (e) {
+        pushLastError = String((e && (e.message || e.name)) || e);
+        console.warn('push subscribe failed', e);
+        reportPushFailure('subscribe', pushLastError);
+        return false;
+      } finally {
+        pushBusy = false;
+      }
+    }
+
+    async function unsubscribeFromPush() {
+      pushSubscribed = false;
+      if (!('serviceWorker' in navigator)) return;
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        if (!sub) return;
+        await ctbControl.send('/api/push/unsubscribe', {
+          method: 'POST',
+          body: JSON.stringify({ endpoint: sub.endpoint }),
+        });
+        await sub.unsubscribe();
+      } catch (e) {
+        console.warn('push unsubscribe failed', e);
+      }
+    }
+
+    btnNotif.addEventListener('click', async () => {
+      const turningOn = !notifEnabled;
+      // Record and repaint first. Push subscription can fail for reasons that
+      // have nothing to do with what this switch means -- no Notification API
+      // in an iOS Safari tab, permission denied, the push service unreachable
+      // -- and none of them should leave the button showing the opposite of
+      // what the user just chose. It said OFF after being switched on because
+      // an unguarded Notification reference threw before this line was reached.
+      notifEnabled = turningOn;
+      localStorage.setItem(NOTIF_KEY, notifEnabled);
+      updateNotifBtn();
+
+      try {
+        if (turningOn) {
+          if ('Notification' in window && Notification.permission === 'default') {
+            await Notification.requestPermission();
+          }
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          await subscribeToPush();
+          updateNotifBtn();
+          // Say it once, now, rather than let a silent phone be discovered
+          // later: alerts that need the page open look identical to real ones
+          // until you put the phone down.
+          if (!pushSubscribed) {
+            const why = pushBlockReason();
+            window.alert('이 화면이 열려 있을 때만 알림이 울립니다.\n\n'
+              + (why ? why.message
+                     : '푸시 등록에 실패했습니다. 잠시 후 다시 시도해 주세요.'));
+          }
+        } else {
+          await unsubscribeFromPush();
+          updateNotifBtn();
+        }
+      } catch (e) {
+        console.warn('alerts toggle: background setup failed', e);
+      }
+    });
+
+    // Re-subscribe on load if alerts were already on: a push subscription can
+    // be revoked by the browser, and the server prunes endpoints the push
+    // service reports as gone, so it has to be re-established, not assumed.
+    if (notifEnabled) subscribeToPush().then(updateNotifBtn);
+
+    function playBeep() {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.frequency.value = 880;
+        gain.gain.value = 0.3;
+        osc.start();
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+        osc.stop(audioCtx.currentTime + 0.3);
+      } catch (_) {}
+    }
+
+    function notifyCompletion(sessionName) {
+      const display = shortName(sessionName);
+      playBeep();
+      // The server pushes the same completion when subscribed, and that one
+      // arrives whether the page is open or not. Drawing it here as well would
+      // show it twice on the one device that is definitely looking.
+      if (pushSubscribed) return;
+      if ('Notification' in window && Notification.permission === 'granted') {
+        if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+          navigator.serviceWorker.ready.then(reg => {
+            reg.showNotification('Claude task complete', {
+              body: `${display} session completed`,
+              icon: '/static/icon-192.png',
+              tag: `ctb-done-${sessionName}-${Date.now()}`,
+              vibrate: [200, 100, 200],
+            });
+          });
+        } else {
+          new Notification('Claude task complete', {
+            body: `${display} session completed`,
+            icon: '/static/icon-192.png',
+            tag: `ctb-done-${sessionName}-${Date.now()}`,
+          });
+        }
+      }
+    }
+
+    function checkFreshPinned(sessions) {
+      if (!notifEnabled) return;
+      const pinned = getPinned();
+      const cooldowns = getNotifCooldowns();
+      const now = Date.now() / 1000;
+      let changed = false;
+      for (const s of sessions) {
+        if (!pinned.has(s.name)) continue;
+        // A screen-read codex pane reads idle while its final answer streams,
+        // so a "fresh" completion there can be mid-turn. The card still shows
+        // it; only a hook's Stop is exact enough to alert on.
+        if (s.agent === 'codex' && s.state_source !== 'hook') continue;
+        const fresh = getFreshInfo(s);
+        if (!fresh) continue;
+        const lastNotif = cooldowns[s.name] || 0;
+        if (now - lastNotif < NOTIF_COOLDOWN) continue;
+        cooldowns[s.name] = now;
+        changed = true;
+        notifyCompletion(s.name);
+      }
+      if (changed) saveNotifCooldowns(cooldowns);
+    }
+
+    // --- DOM refs ---
+    const grid = document.getElementById('grid');
+    const emptyState = document.getElementById('empty-state');
+    const welcome = document.getElementById('board-welcome');
+    const noMatch = document.getElementById('board-no-match');
+    document.getElementById('start-first').addEventListener('click', () => window.ctbNewSession.open());
+    const badgeCount = document.getElementById('badge-count');
+    const btnCopyNames = document.getElementById('btn-copy-names');
+    const connDot = document.getElementById('conn-dot');
+    const connStatus = document.getElementById('conn-status');
+    const lastUpdateEl = document.getElementById('last-update');
+
+    let sortedSessionNames = [];
+    const _prevStates = {};
+    const _sparkleUntil = {};
+
+    // =============================================
+    // Session filters — text search + activity-age window
+    // =============================================
+    const FILTER_AGE_KEY = 'ctb_filter_age';
+    const FILTER_DIR_KEY = 'ctb_filter_dir';
+    const FILTER_ENABLED_KEY = 'ctb_filter_enabled';
+    // Full catalog of selectable windows. '전체' is always present.
+    const AGE_OPTIONS = [
+      { id: 'all', label: '전체', secs: 0 },
+      { id: '1h',  label: '1시간', secs: 3600 },
+      { id: '3h',  label: '3시간', secs: 3 * 3600 },
+      { id: '1d',  label: '1일',  secs: 86400 },
+      { id: '3d',  label: '3일',  secs: 3 * 86400 },
+      { id: '7d',  label: '7일',  secs: 7 * 86400 },
+      { id: '14d', label: '14일', secs: 14 * 86400 },
+      { id: '30d', label: '한 달', secs: 30 * 86400 },
+    ];
+    const DEFAULT_ENABLED = ['1h', '3h', '1d', '3d', '7d', '30d'];
+    let _filterAge = localStorage.getItem(FILTER_AGE_KEY) || 'all';
+    // 'within' = 기준 시점 이후(최근), 'older' = 기준 시점 이전(오래된 세션 — 정리용)
+    let _filterDir = localStorage.getItem(FILTER_DIR_KEY) || 'within';
+
+    function _loadEnabledAges() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(FILTER_ENABLED_KEY));
+        if (Array.isArray(raw)) return raw.filter(id => AGE_OPTIONS.some(o => o.id === id));
+      } catch {}
+      return [...DEFAULT_ENABLED];
+    }
+    // 'all' is implicit and always shown; store only the optional windows.
+    let _enabledAges = _loadEnabledAges();
+
+    function _ageOption() {
+      return AGE_OPTIONS.find(o => o.id === _filterAge) || AGE_OPTIONS[0];
+    }
+
+    // One ordering and one shape for both published lists — the visible one the
+    // grid and strip follow, and the complete one the console's search reads.
+    const _STATE_ORDER = { working: 0, stuck_after_agent: 1, waiting: 2,
+                           context_limit: 3, error: 4, idle: 5, unknown: 6 };
+
+    // Unpinned sessions have no order of their own, so state then recency
+    // decides it, as it always has.
+    function _bySessionState(a, b) {
+      const stateDiff = (_STATE_ORDER[a.state] ?? 9) - (_STATE_ORDER[b.state] ?? 9);
+      if (stateDiff !== 0) return stateDiff;
+      return (b.updated_at || 0) - (a.updated_at || 0);
+    }
+
+    function _byRecency(a, b) {
+      return (b.updated_at || 0) - (a.updated_at || 0);
+    }
+
+    // Each queued name that still has a session, numbered from 1 in queue
+    // order -- the number its card and its row show. A name with no session
+    // is skipped rather than counted, so the numbers on screen run 1, 2, 3
+    // with no hole where a closed session used to be.
+    function _queueNumbers(queue, byName) {
+      const out = {};
+      let n = 0;
+      for (const name of queue || []) {
+        if (!byName[name] || out[name]) continue;
+        out[name] = ++n;
+      }
+      return out;
+    }
+
+    // One quadrant, in display order. Working sessions on top, newest first:
+    // they are the ones moving, and nothing needs doing about them yet. Then
+    // the queued ones, in queue order -- the user said what comes next. Then
+    // everything else, newest first. `queued` is _queueNumbers' map. Names
+    // with no live session are skipped, not dropped from the array.
+    function _quadrantOrder(names, byName, queued) {
+      const seen = new Set();
+      const working = [];
+      const inQueue = [];
+      const rest = [];
+      for (const n of names) {
+        const s = byName[n];
+        if (!s || seen.has(n)) continue;
+        seen.add(n);
+        if (s.state === 'working') working.push(s);
+        else if (queued[n]) inQueue.push(s);
+        else rest.push(s);
+      }
+      working.sort(_byRecency);
+      inQueue.sort((a, b) => queued[a.name] - queued[b.name]);
+      rest.sort(_byRecency);
+      return working.concat(inQueue, rest);
+    }
+
+    // Busy is "needs nothing from the user" -- working, overloaded,
+    // scheduled. The one definition lives in session-control.js, which loads
+    // first, so the rail and the console's walks can never disagree on it.
+    function _isBusyState(st) {
+      return window.ctbIsBusyState(st);
+    }
+
+    // The rail's order: every busy session first, then the queue in queue
+    // order, then the remaining pinned sessions Q1 to Q4, then everything
+    // unpinned. Built as one walk (queue, quadrants, unpinned) and then
+    // stably split on busy, so both halves keep that walk's order: the busy
+    // chips sit together at the front, out of the way, and the first chip
+    // that needs something is queue #1 when it is idle or waiting --
+    // which is where Ctrl+\ (the console's leftmost-idle jump) lands. The
+    // grid groups same-repo sessions inside a
+    // quadrant, so the two can differ there. Takes the sessions to order --
+    // the filtered list for the strip, all of them for the palette -- so a
+    // pinned or queued name the filter hid does not come back.
+    function _railOrder(sessions, quads) {
+      const byName = {};
+      for (const s of sessions) byName[s.name] = s;
+      const queued = _queueNumbers(quads && quads.queue, byName);
+      const out = sessions.filter(s => queued[s.name])
+        .sort((a, b) => queued[a.name] - queued[b.name]);
+      const placed = new Set(out.map(s => s.name));
+      for (const qid of ['Q1', 'Q2', 'Q3', 'Q4']) {
+        for (const s of _quadrantOrder((quads && quads[qid]) || [], byName, {})) {
+          if (placed.has(s.name)) continue;
+          placed.add(s.name);
+          out.push(s);
+        }
+      }
+      const all = out.concat(sessions.filter(s => !placed.has(s.name)).sort(_bySessionState));
+      // 로컬 수정 12-14(사용자: iTerm 탭 왼쪽→오른쪽과 똑같이): 처리 순서에 든 탭은 작업 중이어도
+      // 제 번호 자리를 지킨다(1,2,3… 그대로). 순서에 없는 탭만 예전처럼 작업 중 먼저.
+      // 예전 동작: return all.filter(busy).concat(all.filter(!busy))
+      const head = all.filter(s => queued[s.name]);
+      const tail = all.filter(s => !queued[s.name]);
+      return head.concat(tail.filter(s => _isBusyState(s.state)), tail.filter(s => !_isBusyState(s.state)));
+    }
+
+    function _toOrderItem(s) {
+      const p = parseSessionName(s.name);
+      return {
+        name: s.name,
+        state: s.state,
+        label: p.display,
+        branch: p.isWorktree ? p.branch : null,
+        /* What it is working on. The board's search box matched this as well
+         * as the name, and that box is gone -- without carrying it over, the
+         * palette that replaced it could no longer find a session by what is
+         * happening in it, only by what it is called. */
+        hay: `${s.work_context || ''} ${s.last_prompt || ''}`.trim(),
+        context_percent: (typeof s.context_percent === 'number') ? s.context_percent : null,
+        // When it last changed state: how long a top-five session has been
+        // waiting on you is read off this (session-control.js paintRanks).
+        since: (typeof s.updated_at === 'number') ? s.updated_at : null,
+        // Bash-only session (no Claude at all) -- the console reads this to
+        // route a send through the shell path instead of the prompt gate.
+        shell: s.shell === true,
+      };
+    }
+
+    // Filters apply to ALL sessions including pinned — so stale pinned sessions
+    // can be surfaced/hidden and cleaned up too.
+    function applyFilters(sessions, pinned) {
+      const maxAge = _ageOption().secs;
+      const now = Date.now() / 1000;
+      return sessions.filter(s => {
+        if (maxAge > 0) {
+          const ts = s.last_activity || s.updated_at || 0;
+          if (ts > 0) {
+            const age = now - ts;
+            if (_filterDir === 'older') {
+              if (age <= maxAge) return false;   // 오래된 것만: N일 이전
+            } else {
+              if (age > maxAge) return false;    // 최근만: N일 이내
+            }
+          } else if (_filterDir === 'older') {
+            // 활동 시각 미상 → '이내' 필터에선 표시, '이전' 필터에선 제외
+            return false;
+          }
+        }
+        return true;
+      });
+    }
+
+    /* Apply the filter to the board that is already on screen.
+     *
+     * Nothing is created or destroyed here -- cards, project groups, quadrant
+     * placeholders and the two section headers are toggled with `display`, so
+     * a keystroke costs a pass over the existing nodes instead of a full
+     * rebuild. The published lists (grid order, copy-names, the console's
+     * strip) follow the visible set, exactly as they did when the filter ran
+     * inside render().
+     *
+     * Known difference from the old behaviour: a repo group's position inside
+     * its quadrant is fixed when the board is built, from the whole set. With
+     * a query typed, a group whose leading session is hidden keeps the place
+     * that session won it. Re-deriving the order would mean rebuilding the
+     * grid, which is the cost this exists to avoid. */
+    function applyFilterVisibility() {
+      if (!lastSSEData) return;
+      const sessions = lastSSEData.sessions || [];
+      const pinned = getPinned();
+      const visible = _railOrder(applyFilters(sessions, pinned), getQuadrants());
+      const shown = new Set(visible.map(s => s.name));
+
+      const filterActive = _filterAge !== 'all';
+      const filterCountEl = document.getElementById('filter-count');
+      if (filterCountEl) {
+        filterCountEl.textContent = filterActive ? `${visible.length} / ${sessions.length} 표시` : '';
+      }
+
+      grid.querySelectorAll('[data-session-name]').forEach(card => {
+        card.style.display = shown.has(card.dataset.sessionName) ? '' : 'none';
+      });
+      const anyCardShown = (root) => {
+        const cards = root.querySelectorAll('[data-session-name]');
+        for (const c of cards) if (c.style.display !== 'none') return true;
+        return false;
+      };
+      grid.querySelectorAll('.project-group').forEach(g => {
+        /* The header counts what the group is showing, not what it holds: the
+         * filter used to run before grouping, so "3 sessions" over one card
+         * would be new and wrong. */
+        const showing = Array.from(g.querySelectorAll('[data-session-name]'))
+          .filter(c => c.style.display !== 'none').length;
+        const label = g.querySelector('[data-group-count]');
+        if (label) label.textContent = `${showing} sessions`;
+        g.style.display = showing > 0 ? '' : 'none';
+      });
+      grid.querySelectorAll('.quadrant').forEach(q => {
+        const filled = anyCardShown(q);
+        const cards = q.querySelector('.quadrant-cards');
+        const placeholder = q.querySelector('[data-quad-empty]');
+        if (cards) cards.style.display = filled ? '' : 'none';
+        if (placeholder) placeholder.style.display = filled ? 'none' : '';
+      });
+      const pinnedBlock = grid.querySelector('[data-section="pinned"]');
+      if (pinnedBlock) pinnedBlock.style.display = anyCardShown(pinnedBlock) ? '' : 'none';
+      const othersHeader = grid.querySelector('[data-section="others"]');
+      if (othersHeader) {
+        const pinnedShown = pinnedBlock && pinnedBlock.style.display !== 'none';
+        const othersShown = visible.some(s => !pinned.has(s.name));
+        // 'flex', not '': this header carries its layout in an inline style,
+        // and '' would erase it along with the hiding.
+        othersHeader.style.display = (pinnedShown && othersShown) ? 'flex' : 'none';
+      }
+
+      if (visible.length === 0) {
+        emptyState.classList.remove('hidden');
+        welcome.hidden = sessions.length !== 0;
+        noMatch.hidden = sessions.length === 0;
+        btnCopyNames.classList.add('hidden');
+      } else {
+        emptyState.classList.add('hidden');
+        btnCopyNames.classList.remove('hidden');
+      }
+
+      sortedSessionNames = visible.map(s => s.name);
+      /* The console's switcher strip reads this: the same order the grid shows,
+       * but flat — worktree grouping is a layout device, not an ordering. */
+      window.ctbSessionOrder = visible.map(_toOrderItem);
+      _publishSessions();
+    }
+
+    /* The console's rail and its search palette both show session state, and
+     * both used to be painted once and then left alone -- the rail from the
+     * moment the console opened, the palette from the moment it was opened.
+     * They read the globals above, so this is the one line that tells them
+     * those globals moved. They patch what is on screen in place; nothing
+     * here decides how. */
+    function _publishSessions() {
+      window.dispatchEvent(new CustomEvent('ctb:sessions'));
+    }
+
+    /* Hidden cards stay in the DOM now, so anything that walks the grid has to
+     * skip them: focus() on a display:none card silently does nothing, and an
+     * arrow key that lands there strands the keyboard. */
+    function _isCardVisible(card) {
+      for (let el = card; el && el !== grid; el = el.parentElement) {
+        if (el.style && el.style.display === 'none') return false;
+      }
+      return true;
+    }
+
+    function visibleCards() {
+      return Array.from(grid.querySelectorAll('[data-session-name]')).filter(_isCardVisible);
+    }
+
+    function _visibleAgeOptions() {
+      // '전체' first, then the enabled windows in catalog order.
+      return AGE_OPTIONS.filter(o => o.id === 'all' || _enabledAges.includes(o.id));
+    }
+
+    function buildAgeButtons() {
+      const wrap = document.getElementById('filter-age');
+      wrap.innerHTML = '';
+
+      // If the active window got disabled via settings, fall back to '전체'.
+      if (_filterAge !== 'all' && !_enabledAges.includes(_filterAge)) {
+        _filterAge = 'all';
+        localStorage.setItem(FILTER_AGE_KEY, 'all');
+      }
+
+      // Direction toggle FIRST so the buttons read naturally: "[오래된] 3일".
+      // within = 최근(기준 이후), older = 오래된(기준 이전).
+      const older = _filterDir === 'older';
+      const dir = document.createElement('button');
+      dir.textContent = older ? '오래된' : '최근';
+      dir.title = older
+        ? '선택 기간보다 오래된(그 이전) 세션만 표시 — 정리용'
+        : '선택 기간 이내(최근) 활동한 세션만 표시';
+      dir.style.cssText = `font-size:12px;padding:5px 11px;border-radius:9px;cursor:pointer;margin-right:2px;border:1px solid ${older ? 'rgba(251,146,60,0.7)' : 'rgba(52,211,153,0.6)'};background:${older ? 'rgba(251,146,60,0.18)' : 'rgba(52,211,153,0.15)'};color:inherit;visibility:${_filterAge === 'all' ? 'hidden' : 'visible'};`;
+      dir.addEventListener('click', () => {
+        _filterDir = older ? 'within' : 'older';
+        localStorage.setItem(FILTER_DIR_KEY, _filterDir);
+        buildAgeButtons();
+        applyFilterVisibility();
+      });
+      wrap.appendChild(dir);
+
+      for (const o of _visibleAgeOptions()) {
+        const b = document.createElement('button');
+        b.textContent = o.label;
+        b.dataset.age = o.id;
+        const active = o.id === _filterAge;
+        b.style.cssText = `font-size:12px;padding:5px 11px;border-radius:9px;cursor:pointer;border:1px solid ${active ? 'rgba(129,140,248,0.7)' : 'rgba(255,255,255,0.1)'};background:${active ? 'rgba(129,140,248,0.18)' : 'rgba(255,255,255,0.05)'};color:inherit;`;
+        b.addEventListener('click', () => {
+          _filterAge = o.id;
+          localStorage.setItem(FILTER_AGE_KEY, o.id);
+          buildAgeButtons();
+          applyFilterVisibility();
+        });
+        wrap.appendChild(b);
+      }
+
+      // Settings gear — choose which windows appear as buttons.
+      const gear = document.createElement('button');
+      gear.textContent = '⚙';
+      gear.title = '표시할 기간 버튼 설정';
+      gear.style.cssText = 'font-size:12px;padding:5px 9px;border-radius:9px;cursor:pointer;margin-left:4px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.05);color:inherit;';
+      gear.addEventListener('click', (e) => { e.stopPropagation(); toggleAgeSettings(gear); });
+      wrap.appendChild(gear);
+    }
+
+    function toggleAgeSettings(anchor) {
+      const existing = document.getElementById('age-settings-pop');
+      if (existing) { existing.remove(); return; }
+      const t = getThemeColors();
+      const pop = document.createElement('div');
+      pop.id = 'age-settings-pop';
+      pop.style.cssText = `position:absolute;z-index:900;margin-top:6px;padding:10px 12px;border-radius:12px;background:${t.panelBg};border:1px solid ${t.cardBorder};box-shadow:0 10px 30px rgba(0,0,0,0.35);min-width:150px;`;
+      const title = document.createElement('div');
+      title.textContent = '표시할 기간 버튼';
+      title.style.cssText = `font-size:11px;font-weight:700;opacity:0.7;margin-bottom:8px;`;
+      pop.appendChild(title);
+      for (const o of AGE_OPTIONS) {
+        if (o.id === 'all') continue;
+        const row = document.createElement('label');
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:13px;padding:3px 0;cursor:pointer;';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = _enabledAges.includes(o.id);
+        cb.addEventListener('change', () => {
+          if (cb.checked) { if (!_enabledAges.includes(o.id)) _enabledAges.push(o.id); }
+          else { _enabledAges = _enabledAges.filter(x => x !== o.id); }
+          localStorage.setItem(FILTER_ENABLED_KEY, JSON.stringify(_enabledAges));
+          buildAgeButtons();
+          if (lastSSEData) render(lastSSEData);
+        });
+        row.appendChild(cb);
+        row.appendChild(document.createTextNode(o.label));
+        pop.appendChild(row);
+      }
+      anchor.parentElement.style.position = 'relative';
+      anchor.parentElement.appendChild(pop);
+      // close on outside click
+      setTimeout(() => {
+        const off = (ev) => {
+          if (!pop.contains(ev.target) && ev.target !== anchor) {
+            pop.remove();
+            document.removeEventListener('click', off);
+          }
+        };
+        document.addEventListener('click', off);
+      }, 0);
+    }
+
+    /* The board's search is the console's palette.
+
+     * The box that used to sit here filtered the grid: type and the sessions
+     * that did not match went away. But finding a session is not the reason
+     * to look at this board -- the reason is to start typing at it, which is
+     * a second move after the filtering, back through a grid that has just
+     * rearranged itself. The palette is the move the terminal makes: name it,
+     * press Enter, and the caret is in its prompt. Nothing is hidden on the
+     * way, so the board behind stays the board you knew. The age filter is
+     * unrelated and stays -- that one is for clearing out old sessions, not
+     * for reaching one. */
+    function openSessionPalette() {
+      const c = window.ctbConsole;
+      if (c && c.openPalette) c.openPalette();
+    }
+    document.getElementById('btn-find-session')
+      .addEventListener('click', openSessionPalette);
+
+    function _isTypingTarget(el) {
+      if (!el) return false;
+      const tag = el.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable;
+    }
+    document.addEventListener('keydown', (e) => {
+      /* Over an open console "f" is a letter someone is typing into a prompt,
+       * not a shortcut -- and the palette, once up, owns its own keyboard. */
+      if (window.ctbConsole && window.ctbConsole.isOpen && window.ctbConsole.isOpen()) return;
+      if (window.ctbConsole && window.ctbConsole.paletteOpen && window.ctbConsole.paletteOpen()) return;
+      /* The new-session sheet is drawn over everything and owns the keyboard
+       * while it is up; a palette on top of it would take Escape and Enter
+       * out from under a dialog that is mid-form. */
+      const ns = window.ctbNewSession;
+      if (ns && ns.isOpen && ns.isOpen()) return;
+      /* Only the bare letter. Ctrl/Cmd+F is the palette's own chord, bound
+       * beside it in session-control.js for the board as well as the console
+       * -- handling it here too would open it twice on one press. */
+      if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey
+          && !_isTypingTarget(e.target) && !e.isComposing) {
+        e.preventDefault();
+        openSessionPalette();
+      }
+    });
+    buildAgeButtons();
+
+    function formatAge(ts) {
+      if (!ts || ts === 0) return '--';
+      const diff = Math.floor(Date.now() / 1000 - ts);
+      if (diff < 0) return 'just now';
+      if (diff < 60) return `${diff}s ago`;
+      if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+      if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+      return `${Math.floor(diff / 86400)}d ago`;
+    }
+
+    function formatDuration(secs) {
+      if (!secs || secs < 0) return '--';
+      if (secs < 60) return `${Math.floor(secs)}s`;
+      if (secs < 3600) return `${Math.floor(secs / 60)}m`;
+      const h = Math.floor(secs / 3600);
+      const m = Math.floor((secs % 3600) / 60);
+      return m > 0 ? `${h}h ${m}m` : `${h}h`;
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function shortName(name) {
+      return name.replace(/^claude[_-]/, '');
+    }
+
+    function parseSessionName(name) {
+      const stripped = name.replace(/^(?:claude|codex)[_-]/, '');
+      const wtIdx = stripped.indexOf('_wt_');
+      if (wtIdx === -1) return { display: stripped, isWorktree: false, parent: null, branch: null };
+      return {
+        display: stripped.slice(0, wtIdx),
+        isWorktree: true,
+        parent: stripped.slice(0, wtIdx),
+        branch: stripped.slice(wtIdx + 4),
+      };
+    }
+
+    const FRESH_TTL = 300;
+    const STALE_FLOOR = 0.4;
+    const STALE_DURATION = 3600;
+    const STALE_START = 300;
+
+    function getStaleOpacity(session, fresh) {
+      if (fresh) return 1;
+      if (session.state !== 'idle') return 1;
+      if (!session.updated_at) return 1;
+      const age = Date.now() / 1000 - session.updated_at;
+      if (age <= STALE_START) return 1;
+      if (age >= STALE_DURATION) return STALE_FLOOR;
+      return 1 - (1 - STALE_FLOOR) * ((age - STALE_START) / (STALE_DURATION - STALE_START));
+    }
+
+    function getFreshInfo(session) {
+      if (!session.completed_at) return null;
+      if (session.state !== 'idle' && session.state !== 'waiting') return null;
+      const age = Date.now() / 1000 - session.completed_at;
+      if (age < 0 || age >= FRESH_TTL) return null;
+      const remaining = FRESH_TTL - age;
+      const pct = (remaining / FRESH_TTL) * 100;
+      const mins = Math.floor(age / 60);
+      const secs = Math.floor(age % 60);
+      const label = mins > 0 ? `Done ${mins}m ${secs}s ago` : `Done ${secs}s ago`;
+      return { pct, label };
+    }
+
+    // Context indicator: small dot + number (no progress bar)
+    function renderContextGauge(session, t) {
+      const pct = session.context_percent;
+      if (pct == null) return `<span style="display:inline-flex;align-items:center;gap:3px;margin-left:4px;visibility:hidden;" aria-hidden="true"><span style="opacity:0.35;font-size:10px;">|</span><span style="width:5px;height:5px;display:inline-block;"></span><span class="font-mono" style="font-size:10px;">ctx 00%</span></span>`;
+
+      let color;
+      if (pct >= 80) {
+        color = '#ef4444';
+      } else if (pct >= 60) {
+        color = '#f97316';
+      } else if (pct >= 40) {
+        color = '#fbbf24';
+      } else {
+        color = '#34d399';
+      }
+
+      const critical = pct >= 80
+        ? `<span style="font-size:9px;color:${color};margin-left:2px;">!</span>`
+        : '';
+
+      return `<span style="display:inline-flex;align-items:center;gap:3px;margin-left:4px;">
+        <span style="opacity:0.35;font-size:10px;">|</span>
+        <span style="width:5px;height:5px;border-radius:50%;background:${color};flex-shrink:0;display:inline-block;"></span>
+        <span class="font-mono" style="font-size:10px;color:${color};font-weight:500;">ctx ${pct}%</span>${critical}
+      </span>`;
+    }
+
+    // Work context: what the session is currently doing (from OMC state/notepad/MANIFEST)
+    function renderWorkContext(session, t) {
+      if (!session.work_context) return `<div style="font-size:13px;color:${t.textMuted};margin-top:3px;font-style:italic;opacity:0.5;">목표 미설정</div>`;
+
+      const text = escapeHtml(session.work_context);
+      // Extract mode tag like [autopilot] or [e012] for accent coloring
+      const tagMatch = session.work_context.match(/^\[([^\]]+)\]/);
+      const tag = tagMatch ? tagMatch[1] : null;
+      const body = tag ? text.replace(`[${escapeHtml(tag)}]`, '').trim() : text;
+
+      const tagColors = {
+        autopilot: '#a78bfa', ralph: '#f472b6', team: '#60a5fa',
+        ultrawork: '#34d399', pipeline: '#fbbf24',
+        ca: '#f97316', cc: '#fb923c', ralplan: '#c084fc', 'office-hours': '#38bdf8',
+      };
+      const tagColor = (tag && tagColors[tag.toLowerCase()]) || (isDark() ? '#94a3b8' : isParchment() ? '#6b5a45' : '#64748b');
+
+      const tagHtml = tag
+        ? `<span style="color:${tagColor};font-weight:700;margin-right:3px;font-size:11px;letter-spacing:0.03em;text-transform:uppercase;">${escapeHtml(tag)}</span>`
+        : '';
+
+      return `
+        <div style="font-size:13px;color:${t.textMuted};margin-top:3px;display:flex;align-items:baseline;gap:2px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;" title="${text}">
+          ${tagHtml}<span style="opacity:0.8;overflow:hidden;text-overflow:ellipsis;">${body || ''}</span>
+        </div>`;
+    }
+
+    // Last prompt: truncated with hover tooltip
+    function renderLastPrompt(session, t) {
+      if (!session.last_prompt) return `<div style="font-size:12px;color:${t.textMuted};margin-top:3px;font-style:italic;opacity:0.5;"><span style="opacity:0.6;">&#10095;</span> 프롬프트 대기 중</div>`;
+
+      const text = escapeHtml(session.last_prompt);
+      const tooltipBg = isDark() ? '#2a2440' : getThemeColors().panelBg;
+      const tooltipBorder = isDark() ? 'rgba(255,255,255,0.1)' : 'rgba(180,150,110,0.2)';
+
+      return `
+        <div class="last-prompt" style="font-size:12px;color:${t.textMuted};margin-top:3px;max-width:100%;" title="">
+          <span style="opacity:0.6;">&#10095;</span> ${text}
+          <div class="prompt-tooltip" style="background:${tooltipBg};border:1px solid ${tooltipBorder};color:${t.textPrimary};">
+            <span style="opacity:0.5;font-size:9px;display:block;margin-bottom:3px;">Last prompt</span>
+            ${text}
+          </div>
+        </div>`;
+    }
+
+    // Progress badge: [Stage N/M] parsed server-side from the pane
+    function renderProgressBadge(session, t) {
+      const p = session.progress;
+      if (!p || p.length !== 2) return '';
+      const [n, m] = p;
+      const pct = m > 0 ? Math.round((n / m) * 100) : 0;
+      const done = n >= m;
+      const color = done ? '#34d399' : '#818cf8';
+      const bg = done ? 'rgba(52,211,153,0.10)' : 'rgba(129,140,248,0.12)';
+      const border = done ? 'rgba(52,211,153,0.35)' : 'rgba(129,140,248,0.4)';
+      return `<div style="margin-top:4px;"><span style="font-size:11px;font-weight:600;background:${bg};border:1px solid ${border};color:${color};padding:2px 8px;border-radius:99px;display:inline-block;">${done ? '✅' : '⏩'} Stage ${n}/${m}</span></div>`;
+    }
+
+    // Summary line: Claude Code's own recap when it has printed one, otherwise
+    // the first line of its most recent answer ("what just happened").
+    function renderLastReply(session, t) {
+      const recap = session.recap || '';
+      const body = recap || session.last_reply || '';
+      if (!body) return '';
+      const text = escapeHtml(body);
+      const glyph = recap ? '&#8251;' : '&#9679;';
+      return `<div style="font-size:12px;color:${t.textSecondary};margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;" title="${text}"><span style="opacity:0.6;">${glyph}</span> ${text}</div>`;
+    }
+
+    // Stall badge: shown when session has been WORKING beyond threshold
+    function renderTicketBadge(sessionName) {
+      const entry = _ticketLinks[sessionName];
+      if (!entry) return '';
+      const isStale = _ticketLinksStaleAt > 0 && Date.now() > _ticketLinksStaleAt;
+      const staleStyle = isStale ? 'opacity:0.5;' : '';
+      const needsReview = entry.review_state === 'needs_pi_review';
+      const cursor = needsReview ? 'pointer' : 'default';
+      const onclick = needsReview
+        ? `onclick="window.location.href='/review?card=${encodeURIComponent(entry.ticket_id)}'"` : '';
+      const color = needsReview ? '#fbbf24' : '#60a5fa';
+      const bg = needsReview ? 'rgba(251,191,36,0.12)' : 'rgba(96,165,250,0.12)';
+      const border = needsReview ? 'rgba(251,191,36,0.45)' : 'rgba(96,165,250,0.35)';
+      const icon = needsReview ? '🔍' : '🎫';
+      return `<div style="margin-top:4px;${staleStyle}"><span style="font-size:11px;background:${bg};border:1px solid ${border};color:${color};padding:2px 8px;border-radius:99px;display:inline-block;cursor:${cursor};" ${onclick}>${icon} ${escapeHtml(entry.ticket_id)}</span></div>`;
+    }
+
+    function renderStallBadge(session) {
+      if (!session.working_since) return '';
+      const elapsed = Date.now() / 1000 - session.working_since;
+      const STALL_THRESHOLD = 600;   // 10min — nudge phase starts
+      const ALERT_THRESHOLD = 1200;  // 20min — nudge exhausted, manual needed
+      if (elapsed < STALL_THRESHOLD) return '';
+      if (elapsed >= ALERT_THRESHOLD) {
+        const mins = Math.floor(elapsed / 60);
+        return `<div style="margin-top:5px;"><span style="font-size:11px;font-weight:700;background:rgba(239,68,68,0.18);border:1px solid rgba(239,68,68,0.6);color:#ef4444;padding:2px 8px;border-radius:99px;letter-spacing:0.02em;display:inline-block;animation:pulse 1.5s infinite;">🚨 ${mins}분째 무응답 — 수동 확인 필요</span></div>`;
+      }
+      const mins = Math.floor(elapsed / 60);
+      return `<div style="margin-top:5px;"><span style="font-size:11px;font-weight:600;background:rgba(251,191,36,0.15);border:1px solid rgba(251,191,36,0.5);color:#fbbf24;padding:2px 8px;border-radius:99px;letter-spacing:0.02em;display:inline-block;">⚠️ ${mins}분째 작업 중 — stall 의심</span></div>`;
+    }
+
+
+    // T4: Theme-aware card rendering
+    function renderCard(session, isPinned) {
+      const STATE_CONFIG = getStateConfig();
+      const t = getThemeColors();
+      const cfg = STATE_CONFIG[session.state] || STATE_CONFIG.unknown;
+      const name = escapeHtml(session.name);
+      const parsed = parseSessionName(session.name);
+      const display = escapeHtml(parsed.display);
+      const fresh = getFreshInfo(session);
+      const opacity = getStaleOpacity(session, fresh);
+
+      const sparkle = _sparkleUntil[session.name] && Date.now() < _sparkleUntil[session.name];
+      const isStuck = session.state === 'stuck_after_agent';
+      const freshClass = fresh ? ' card-fresh' : isStuck ? ' card-stuck' : sparkle ? ' card-work-sparkle' : '';
+      const staleOpacity = opacity < 1 ? `opacity:${opacity.toFixed(2)};` : '';
+
+      const freshBar = fresh
+        ? `<div style="position:absolute;top:0;left:50%;transform:translateX(-50%);height:3px;width:calc(${fresh.pct.toFixed(1)}% - 24px);border-radius:99px;background:${t.freshBarGrad};box-shadow:0 0 8px rgba(240,165,0,0.5);transition:width 1s ease;"></div>`
+        : '';
+      const freshBadge = fresh
+        ? `<span style="font-size:10px;font-weight:700;background:${t.freshBadgeBg};color:${t.freshBadgeText};padding:1px 8px;border-radius:99px;letter-spacing:0.05em;margin-left:6px;white-space:nowrap;" role="status">NEW</span>`
+        : '';
+      const updatedText = fresh
+        ? `<span style="color:${t.freshTextColor};font-weight:500;">${fresh.label}</span>`
+        : (() => {
+            if (!session.updated_at) return `<span style="color:${t.textMuted};">--</span>`;
+            const secs = Math.floor(Date.now() / 1000 - session.updated_at);
+            const dur = formatDuration(secs);
+            const st = session.state;
+            let color = t.textMuted;
+            if (st === 'working') {
+              color = secs < 1800 ? '#34d399' : secs < 5400 ? '#f97316' : '#ef4444';
+            } else if (st === 'waiting') {
+              color = secs < 600 ? '#fbbf24' : '#f97316';
+            } else if (st === 'stuck_after_agent') {
+              color = '#fb923c';
+            }
+            const stateLabel = { working: '작업중', waiting: '대기', idle: '유휴', stuck_after_agent: '멈춤', context_limit: '컨텍스트', error: '오류' }[st] || st;
+            return `<span style="color:${color};font-weight:500;">${stateLabel} ${dur}</span>`;
+          })();
+
+      // Its place in 처리 순서, when it has one -- the same number its row in
+      // the panel shows. The first five wear the shared rank token
+      // (session-control.js paintRanks), which owns their look: no inline
+      // colours on those, or they would win over it.
+      const qn = _queueNum[session.name];
+      const queueBadge = qn && qn <= 5
+        ? `<span data-queue-badge class="ctb-rank" data-rank="${qn}" data-rank-name="${name}" style="margin-right:6px;" title="처리 순서 ${qn}번째">#${qn}</span>`
+        : qn
+        ? `<span data-queue-badge style="display:inline-block;margin-right:6px;padding:0 6px;border-radius:99px;font-family:'JetBrains Mono',monospace;font-variant-numeric:tabular-nums;font-size:11px;font-weight:700;line-height:16px;vertical-align:1px;color:${t.queueText};background:${t.queueBadgeBg};border:1px solid ${t.queueBadgeBorder};" title="처리 순서 ${qn}번째">#${qn}</span>`
+        : '';
+
+      const pinIcon = isPinned ? '📌' : '📍';
+      const pinOpacity = isPinned ? '1' : '0.3';
+
+      // e014-T2: apply borderColor emphasis in light mode
+      const borderStyle = cfg.borderColor
+        ? `border-color:${cfg.borderColor};border-bottom:4px solid ${cfg.borderColor};`
+        : '';
+
+      // Worktree visual treatment — blue ⎇ label is sufficient; no edge/bg tint
+      const wtCardBg = t.cardBg;
+      const wtStripe = parsed.isWorktree
+        ? `padding-left:41px;`
+        : '';
+      const wtBranchDisplay = parsed.isWorktree ? escapeHtml(parsed.branch.replace(/_/g, '/')) : '';
+      const wtBranchLabel = parsed.isWorktree
+        ? `<div style="font-size:11px;font-family:'JetBrains Mono',monospace;color:${t.wtBranch};margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;letter-spacing:-0.02em;" title="worktree: ${escapeHtml(parsed.branch)}">⎇ ${wtBranchDisplay}</div>`
+        : '';
+
+      // T3: compact view for working (non-fresh) cards — name + dot + elapsed only
+      const isCompact = session.state === 'working' && !fresh;
+      const cardPadding = isCompact ? '8px 12px 8px 38px' : '12px 12px 10px 38px';
+
+      const stuckBadge = isStuck
+        ? `<div style="margin-top:5px;"><span style="font-size:11px;font-weight:700;background:rgba(251,146,60,0.18);border:1px solid rgba(251,146,60,0.6);color:#fb923c;padding:2px 8px;border-radius:99px;letter-spacing:0.02em;display:inline-block;">⚠️ 에이전트 멈춤 의심</span></div>`
+        : '';
+      const stallBadge = renderStallBadge(session);
+
+      // Claude is the default and stays unmarked; only another agent is labelled.
+      // 로컬 수정 12-14: Claude 도 표시해서 카드만 보고 구별(위 탭 줄과 같은 기호·색).
+      const agentBadge = session.agent === 'codex'
+        ? `<span class="agent-badge" title="Codex 탭" style="font-size:10px;font-weight:700;color:#10b981;border:1px solid rgba(16,185,129,0.45);background:rgba(16,185,129,0.10);padding:0 6px;border-radius:99px;margin-right:6px;vertical-align:1px;">◆ Codex</span>`
+        : `<span class="agent-badge" title="Claude 탭" style="font-size:10px;font-weight:700;color:#d97757;border:1px solid rgba(217,119,87,0.45);background:rgba(217,119,87,0.10);padding:0 6px;border-radius:99px;margin-right:6px;vertical-align:1px;">✳ Claude</span>`;
+
+      const pc = session.pending_count;
+      const pendingBadge = pc == null ? ''
+        : pc === 0
+          ? `<div style="margin-top:4px;"><span style="font-size:11px;background:rgba(52,211,153,0.10);border:1px solid rgba(52,211,153,0.35);color:#34d399;padding:2px 8px;border-radius:99px;display:inline-block;">✅ 할 일 완료</span></div>`
+          : `<div style="margin-top:4px;"><span style="font-size:11px;font-weight:600;background:rgba(251,191,36,0.12);border:1px solid rgba(251,191,36,0.45);color:#fbbf24;padding:2px 8px;border-radius:99px;display:inline-block;">⏳ 대기 ${pc}개</span></div>`;
+
+      return `
+        <div class="group relative overflow-hidden ${cfg.border} draggable-card${freshClass}"
+             data-session-name="${name}" data-rank-host tabindex="0"
+             style="border-radius:20px 20px 16px 20px;background:${wtCardBg};border:1px solid;padding:${cardPadding};box-shadow:${cfg.glow},${t.cardShadowBase};${borderStyle}${wtStripe}${staleOpacity}transition:all 0.3s ease;">
+          ${freshBar}
+          <div class="long-press-ring"></div>
+          <button data-pin-session="${name}" style="position:absolute;top:8px;left:6px;width:26px;height:26px;border-radius:9px;background:${t.pinBtnBg};display:flex;align-items:center;justify-content:center;font-size:12px;opacity:${pinOpacity};border:1px solid ${t.pinBtnBorder};cursor:pointer;transition:opacity 0.2s;touch-action:manipulation;" title="${isPinned ? 'Unpin session' : 'Pin session'}" aria-label="${isPinned ? 'Unpin session' : 'Pin session'}">${pinIcon}</button>
+          <button data-console-session="${name}" class="console-btn" style="position:absolute;bottom:6px;right:34px;width:24px;height:24px;border-radius:8px;background:${t.pinBtnBg};display:flex;align-items:center;justify-content:center;font-size:12px;border:1px solid ${t.pinBtnBorder};cursor:pointer;touch-action:manipulation;z-index:6;" title="세션 콘솔 (지시 전송)" aria-label="세션 콘솔 열기">💬</button>
+          <button data-delete-session="${name}" class="del-btn" style="position:absolute;bottom:6px;right:6px;width:24px;height:24px;border-radius:8px;background:${t.pinBtnBg};display:flex;align-items:center;justify-content:center;font-size:12px;border:1px solid ${t.pinBtnBorder};cursor:pointer;touch-action:manipulation;z-index:6;" title="세션 삭제" aria-label="세션 삭제">🗑</button>
+          <div class="flex items-center justify-between" style="flex-wrap:wrap;row-gap:2px;">
+            <div style="flex:1;min-width:min(100%, 8rem);">
+              <span class="font-mono text-sm font-medium session-title" style="color:${t.textPrimary};letter-spacing:-0.01em;" title="${name}">${queueBadge}<span class="ctb-skip" data-skip-name="${name}" aria-hidden="true" style="display:none;"></span>${agentBadge}${display}</span>
+              ${wtBranchLabel}
+            </div>
+            <span class="flex items-center gap-1.5 text-xs" style="color:${t.textSecondary};flex-shrink:0;margin-left:auto;justify-content:flex-end;">
+              <span class="inline-block w-2 h-2 rounded-full ${cfg.dot}" style="box-shadow:${t.dotGlowColor};flex-shrink:0;"></span>
+              ${cfg.label}${renderContextGauge(session, t)}${freshBadge}
+            </span>
+          </div>
+          ${pendingBadge}
+          ${isCompact ? '' : renderWorkContext(session, t)}
+          ${isCompact ? '' : renderLastPrompt(session, t)}
+          ${isCompact ? '' : renderLastReply(session, t)}
+          ${renderProgressBadge(session, t)}
+          ${stuckBadge}
+          ${stallBadge}
+          ${renderTicketBadge(name)}
+          <div style="font-size:11px;color:${t.textMuted};margin-top:4px;">
+            ${updatedText}
+          </div>
+        </div>
+      `;
+    }
+
+    // Group sessions in a quadrant by repo (parseSessionName parent/display).
+    // Returns ordered array of items: {type:'group', repo, sessions} | {type:'card', session}
+    // Singletons (group size 1) render as plain cards. First-occurrence ordering preserved.
+    //
+    // Takes the quadrant already in display order (_quadrantOrder) and keeps
+    // it: a group sits where its first member would, and its members keep
+    // the order they came in. That lets a group pull a lower-ranked session up
+    // next to its repo sibling, which is acceptable -- the sibling is the
+    // reason to look at it, and splitting one repo's sessions across the
+    // quadrant to honour the order exactly would undo what grouping is for.
+    function groupQuadrantSessions(sessions) {
+      const groupMap = new Map();
+      const order = [];
+      for (const s of sessions) {
+        const parsed = parseSessionName(s.name);
+        const key = parsed.isWorktree ? parsed.parent : parsed.display;
+        if (!groupMap.has(key)) {
+          groupMap.set(key, []);
+          order.push(key);
+        }
+        groupMap.get(key).push(s);
+      }
+      const items = [];
+      for (const key of order) {
+        const list = groupMap.get(key);
+        if (list.length === 1) {
+          items.push({ type: 'card', session: list[0] });
+        } else {
+          items.push({ type: 'group', repo: key, sessions: list });
+        }
+      }
+      return items;
+    }
+
+    // 로컬 수정 2026-12-14: OTHERS 를 프로젝트 폴더(📁 프로젝트와 같은 분류)로 묶는다.
+    // 분류는 history-folders.js 가 /api/history 에서 만든 window.ctbSessionFolder
+    // (세션 이름 → {key,label,order}). 없으면 예전처럼 평평하게.
+    const FOLDER_OPEN_KEY = 'ctb_tab_folders_open';
+    function _folderOpenSet() {
+      try { return new Set(JSON.parse(localStorage.getItem(FOLDER_OPEN_KEY) || '[]')); } catch (_) { return new Set(); }
+    }
+    function _folderActive(s) {
+      return (s.state && s.state !== 'idle') || !!getFreshInfo(s);
+    }
+    function renderTabFolders(list, t) {
+      const fmap = window.ctbSessionFolder;
+      if (!fmap) return list.map(s => renderCard(s, false)).join('');
+      const groups = new Map();
+      for (const s of list) {
+        const f = fmap[s.name] || { key: '_none', label: '분류 안 됨', order: 999 };
+        if (!groups.has(f.key)) groups.set(f.key, { f, sessions: [] });
+        groups.get(f.key).sessions.push(s);
+      }
+      const open = _folderOpenSet();
+      const ordered = [...groups.values()].sort((a, b) => a.f.order - b.f.order);
+      let html = '';
+      for (const g of ordered) {
+        const isOpen = open.has(g.f.key);
+        const active = g.sessions.filter(_folderActive).length;
+        const quiet = g.sessions.length - active;
+        // 쉬는 카드: 카드 첫 태그의 class 에 folder-quiet 를 붙인다.
+        const cardsHtml = g.sessions.map(s => {
+          const c = renderCard(s, false);
+          if (_folderActive(s)) return c;
+          return c.replace(/class="/, 'class="folder-quiet ');
+        }).join('');
+        const summary = `${g.sessions.length}개` + (active ? ` · 움직이는 탭 ${active}` : '') +
+          (!isOpen && quiet ? ` · 쉬는 탭 ${quiet}개 접힘` : '');
+        html += `
+        <div class="project-group tab-folder${isOpen ? '' : ' folder-collapsed'}" data-folder-key="${escapeHtml(g.f.key)}" style="border:1.5px solid ${t.groupBorder};border-radius:14px;padding:8px;background:${t.groupBgTint};">
+          <div data-folder-toggle="${escapeHtml(g.f.key)}" role="button" tabindex="0" aria-expanded="${isOpen}" style="font-size:12px;font-weight:700;color:${t.groupLabel};padding:2px 4px ${isOpen || active ? 8 : 2}px 4px;display:flex;align-items:center;gap:8px;">
+            <span style="font-size:13px;">${isOpen ? '📂' : '📁'}</span>
+            <span>${escapeHtml(g.f.label)}</span>
+            <span style="opacity:0.6;font-weight:500;">${summary}</span>
+            <span style="margin-left:auto;opacity:0.6;font-weight:500;">${isOpen ? '접기 ▴' : '펼치기 ▾'}</span>
+          </div>
+          <div class="project-group-cards">${cardsHtml}</div>
+        </div>`;
+      }
+      return html;
+    }
+    function _toggleFolder(key) {
+      const open = _folderOpenSet();
+      if (open.has(key)) open.delete(key); else open.add(key);
+      try { localStorage.setItem(FOLDER_OPEN_KEY, JSON.stringify([...open])); } catch (_) {}
+      if (lastSSEData) render(lastSSEData);
+    }
+    grid.addEventListener('click', (e) => {
+      const h = e.target.closest('[data-folder-toggle]');
+      if (h) { e.stopPropagation(); _toggleFolder(h.dataset.folderToggle); }
+    });
+    grid.addEventListener('keydown', (e) => {
+      const h = e.target.closest('[data-folder-toggle]');
+      if (h && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); _toggleFolder(h.dataset.folderToggle); }
+    });
+    document.addEventListener('ctb-folders', () => { if (lastSSEData) render(lastSSEData); });
+
+    function renderProjectGroup(group, t) {
+      const repoLabel = escapeHtml(group.repo);
+      const count = group.sessions.length;
+      const cardsHtml = group.sessions.map(s => renderCard(s, true)).join('');
+      return `
+        <div class="project-group" style="border:1.5px solid ${t.groupBorder};border-radius:14px;padding:8px;background:${t.groupBgTint};box-shadow:${t.groupGlow};">
+          <div style="font-size:10px;font-weight:700;color:${t.groupLabel};padding:2px 4px 8px 4px;display:flex;align-items:center;gap:6px;letter-spacing:0.02em;">
+            <span style="font-size:11px;opacity:0.85;">📁</span>
+            <span style="font-family:'JetBrains Mono',monospace;font-weight:700;">${repoLabel}</span>
+            <span style="opacity:0.55;">·</span>
+            <span style="opacity:0.75;" data-group-count>${count} sessions</span>
+          </div>
+          <div class="project-group-cards">${cardsHtml}</div>
+        </div>
+      `;
+    }
+
+    // =============================================
+    // 처리 순서 -- the work queue panel
+    // =============================================
+    // Collapsed by default: the board is the board, and the queue is a tool
+    // you open when you are lining work up. Whether it is open is this
+    // viewer's business, so it lives in this browser, not on the server.
+    const QUEUE_OPEN_KEY = 'ctb_queue_open';
+    const queuePanel = document.getElementById('queue-panel');
+    const queueList = document.getElementById('queue-list');
+    const btnQueue = document.getElementById('btn-queue');
+    const queueCount = document.getElementById('queue-count');
+    const queuePrune_ = document.getElementById('queue-prune');
+    queuePrune_.addEventListener('click', () => { queuePrune(); });
+    let _queueOpen = false;
+    try { _queueOpen = localStorage.getItem(QUEUE_OPEN_KEY) === '1'; } catch (_) { /* no storage: closed */ }
+
+    // The queued sessions that exist, in queue order.
+    function _queueLive() {
+      return Object.keys(_queueNum).sort((a, b) => _queueNum[a] - _queueNum[b]);
+    }
+
+    // For the console, which has no reach into this scope: the live queue in
+    // order and each one's number. Republished with every render, and the
+    // console repaints on the ctb:sessions that follows.
+    function _publishQueue() {
+      window.ctbQueue = _queueLive();
+      window.ctbQueueOf = Object.assign({}, _queueNum);
+      window.ctbQueueDead = _queueDeadConfirmed().length;
+    }
+
+    function renderQueuePanel() {
+      const names = _queueLive();
+      // The count stays on the button while the panel is shut, so a queue
+      // that is hidden is not a queue that is forgotten.
+      queueCount.textContent = names.length ? String(names.length) : '';
+      queueCount.style.display = names.length ? 'inline-block' : 'none';
+      btnQueue.setAttribute('aria-expanded', _queueOpen ? 'true' : 'false');
+      btnQueue.title = `처리 순서 ${names.length}개 — ${_queueOpen ? '접기' : '펼치기'}`
+        + ' · 카드를 끌어와 다음에 할 일을 줄 세웁니다';
+      queuePanel.style.display = _queueOpen ? '' : 'none';
+      if (!_queueOpen) return;
+
+      const t = getThemeColors();
+      const dead = _queueDeadConfirmed().length;
+      queuePrune_.textContent = `종료된 세션 ${dead}개 정리`;
+      queuePrune_.style.display = dead ? 'block' : 'none';
+      queuePrune_.style.color = t.textSecondary;
+      queuePrune_.style.border = '1px solid ' + t.badgeBorder;
+      const STATE_CONFIG = getStateConfig();
+      queueList.style.background = t.badgeBg;
+      queueList.style.border = '1px solid ' + t.badgeBorder;
+      let html = '';
+      names.forEach((name, i) => {
+        const s = _queueByName[name];
+        const cfg = STATE_CONFIG[s.state] || STATE_CONFIG.unknown;
+        const p = parseSessionName(name);
+        const quad = getSessionQuadrant(name);
+        const esc = escapeHtml(name);
+        const branch = p.isWorktree
+          ? ` <span style="color:${t.wtBranch};">⎇ ${escapeHtml(p.branch)}</span>` : '';
+        html += `<div class="queue-row" role="listitem" tabindex="0" data-queue-row="${esc}" data-rank-host
+             title="${esc} · ${escapeHtml(cfg.label)}${quad ? ' · ' + QUAD_LABELS[quad] : ''}"
+             style="background:${t.cardBg};border:1px solid ${t.cardBorder};color:${t.textPrimary};">
+          <div class="long-press-ring"></div>
+          ${i < 5
+            ? `<span class="queue-num ctb-rank" data-rank="${i + 1}" data-rank-name="${esc}">${i + 1}</span>`
+            : `<span class="queue-num" style="color:${t.queueText};">${i + 1}</span>`}
+          <span aria-hidden="true" style="width:1.2em;font-size:11px;text-align:center;flex-shrink:0;">${quad ? QUAD_DOTS[quad] : ''}</span>
+          <span class="queue-name">${escapeHtml(p.display)}${branch}</span>
+          <span class="inline-block w-2 h-2 rounded-full ${cfg.dot}" data-queue-state="${escapeHtml(s.state || '')}" style="flex-shrink:0;box-shadow:${t.dotGlowColor};" aria-label="${escapeHtml(cfg.label)}"></span>
+          <button type="button" class="queue-remove" data-queue-remove="${esc}" title="처리 순서에서 빼기" aria-label="${escapeHtml(p.display)} 처리 순서에서 빼기">×</button>
+        </div>`;
+      });
+      html += `<div class="queue-slot" data-queue-end style="border-color:${t.emptyBorder};color:${t.emptyText};">여기로 끌어놓기</div>`;
+      queueList.innerHTML = html;
+      // Opening the panel is not a publication, so its rows would wait for
+      // the next one to learn how long they have been waiting.
+      if (window.ctbPaintRanks) window.ctbPaintRanks();
+      if (window.ctbPaintGaze) window.ctbPaintGaze();
+    }
+
+    btnQueue.addEventListener('click', () => {
+      _queueOpen = !_queueOpen;
+      try { localStorage.setItem(QUEUE_OPEN_KEY, _queueOpen ? '1' : '0'); } catch (_) { /* this visit only */ }
+      renderQueuePanel();
+    });
+    // Before the first data arrives, so a panel left open opens with the page.
+    renderQueuePanel();
+
+    // A row is a session: tapping it does what tapping its card does --
+    // the console on a phone, the terminal on a desktop.
+    function _openFromQueue(name) {
+      if (isMobile() || !window.ctbFocusSession(name)) window.ctbConsole.open(name);
+    }
+
+    queueList.addEventListener('click', (e) => {
+      if (_dragConfirmed) return;
+      const rm = e.target.closest('[data-queue-remove]');
+      if (rm) {
+        e.stopPropagation();
+        queueRemove(rm.dataset.queueRemove);
+        return;
+      }
+      const row = e.target.closest('[data-queue-row]');
+      if (row) _openFromQueue(row.dataset.queueRow);
+    });
+
+    queueList.addEventListener('keydown', (e) => {
+      const row = e.target.closest('[data-queue-row]');
+      if (!row || e.target !== row) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        _openFromQueue(row.dataset.queueRow);
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        queueRemove(row.dataset.queueRow);
+      }
+    });
+
+    // Where a drop at (x, y) in the panel lands: the queued session it goes
+    // just before (null for the end), and where to draw the insertion line.
+    // Read off the rows as drawn -- render() holds still during a drag. The
+    // dragged row still holds its cell, so it counts for the layout; a drop
+    // on its own slot means "before the next one", which is where it is.
+    //
+    // `unchanged` says a row would land where it already is. The stored
+    // queue cannot tell: re-inserting it before its visible neighbour would
+    // hop it over a hidden entry for a closed session in between, and that
+    // is a write for nothing anyone can see.
+    function _queueDropTarget(x, y, dragged) {
+      const rows = Array.from(queueList.querySelectorAll('[data-queue-row]'));
+      const items = rows.concat(Array.from(queueList.querySelectorAll('[data-queue-end]')));
+      const rects = items.map(r => r.getBoundingClientRect());
+      const own = rows.findIndex(r => r.dataset.queueRow === dragged);
+      let i = _queueSlotAt(rects.slice(0, rows.length), x, y);
+      if (i === own) i++;
+      const r = rects[i];
+      const alone = !!r && !rects.some((o, j) => j !== i && o.top < r.bottom && o.bottom > r.top);
+      return { before: rows[i] ? rows[i].dataset.queueRow : null, rect: r, alone, edge: 'start',
+               unchanged: own !== -1 && i === own + 1 };
+    }
+
+    // =============================================
+    // Drag-and-drop state
+    // =============================================
+    let isDragging = false;
+    let _dragState = null;
+    let _pressTimer = null;
+    let _ghostEl = null;
+    let _dragTimeout = null;
+    let _dragConfirmed = false; // e014-T1: click suppression flag
+    let lastSSEData = null;
+    let _ticketLinks = {};           // {session_name: {ticket_id, review_state}}
+    let _ticketLinksStaleAt = 0;     // ms timestamp after which badges are stale
+    let _ticketClockOffset = 0;      // ms: serverTime*1000 - receiveTime (for ±30s correction)
+
+    // T3: render() with (isDragging || _pressTimer) guard + inline SSE caching
+    function render(data) {
+      lastDataAt = Date.now();
+      lastSSEData = data; // T3: cache inline (no wrapper needed)
+      if (isDragging || _pressTimer) return; // T3: block during drag AND long-press hold
+
+      const sessions = data.sessions || [];
+      const pinned = getPinned();
+      if (sessions.length > 0 && data.sessions) checkFreshPinned(sessions);
+
+      badgeCount.textContent = `${sessions.length} session${sessions.length !== 1 ? 's' : ''}`;
+
+      if (sessions.length === 0) {
+        /* Published before the early return: an open console reads these to
+         * paint its pin control, and a board with nothing on it still has to
+         * tell the truth about what is pinned. */
+        window.ctbSessionAll = [];
+        /* Cleared together: the console's catalogue falls back to this order
+         * when nothing has been published, and leaving yesterday's names in
+         * it behind an empty board is how the palette ends up offering
+         * sessions that no longer exist. */
+        window.ctbSessionOrder = [];
+        window.ctbPinned = [...pinned];
+        window.ctbQuadOf = _quadOfMap();
+        _queueByName = {};
+        _queueNum = {};
+        _countQueueMissing(data);
+        _publishQueue();
+        renderQueuePanel();
+        _publishSessions();
+        welcome.hidden = false;
+        noMatch.hidden = true;
+        emptyState.classList.remove('hidden');
+        btnCopyNames.classList.add('hidden');
+        sortedSessionNames = [];
+        Array.from(grid.childNodes).forEach(el => {
+          if (el !== emptyState) el.remove();
+        });
+        return;
+      }
+
+      emptyState.classList.add('hidden');
+
+      const now = Date.now();
+      for (const s of sessions) {
+        const prev = _prevStates[s.name];
+        if (prev && prev !== 'working' && s.state === 'working') {
+          _sparkleUntil[s.name] = now + 10000;
+        }
+        _prevStates[s.name] = s.state;
+      }
+
+      // Note: we do NOT auto-prune pinned sessions that are missing from the
+      // current poll. With server-backed shared state, a single transient
+      // missed-detection would wipe pins for every client and persist to disk.
+      // The render below already filters with sessionMap[n], so missing
+      // sessions just don't show up — their pin state survives until the
+      // user explicitly unpins or moves them.
+
+      /* The board is built once per data update, for every session, and the
+       * filter is applied to the DOM afterwards by toggling display. It used
+       * to be applied here, which meant every keystroke in the search box
+       * tore down every card and re-parsed the whole grid -- on a phone with
+       * dozens of sessions the box stopped taking characters. */
+      const all = _railOrder(sessions, getQuadrants());
+      _queueByName = {};
+      for (const s of sessions) _queueByName[s.name] = s;
+      _queueNum = _queueNumbers(getQuadrants().queue, _queueByName);
+      _countQueueMissing(data);
+
+      /* Everything, filtered or not, in the grid's own order — the console's
+       * search reads this. The palette must be able to reach a session the
+       * filter box is hiding: that box sits behind the full-bleed console
+       * sheet, so from in there its query is invisible and unclearable, and a
+       * search that silently inherited it answered "일치하는 세션 없음" for a
+       * session that plainly exists. Published before the empty-filter early
+       * return below, so a filter matching nothing cannot leave a stale list. */
+      window.ctbSessionAll = all.map(_toOrderItem);
+      // The console says whether the session it is showing can notify at all,
+      // and pinning is the gate: _push_completions sends for pinned sessions
+      // only, so an unpinned one finishing is silent by design and used to be
+      // indistinguishable from a notification that failed.
+      window.ctbPinned = [...pinned];
+      // And which quadrant each pin sits in: the grid tints a card by its
+      // importance, and the console rail paints its chips the same hue, so
+      // the urgent session can be told apart above the terminal too.
+      window.ctbQuadOf = _quadOfMap();
+      _publishQueue();
+      renderQueuePanel();
+
+      const pinnedSessions = all.filter(s => pinned.has(s.name));
+      const normalSessions = all.filter(s => !pinned.has(s.name));
+      const hasPinned = pinnedSessions.length > 0;
+      const hasBothGroups = hasPinned && normalSessions.length > 0;
+
+      const t = getThemeColors();
+      const QUAD_CONFIG = getQuadConfig();
+      let html = '';
+
+      if (hasPinned) {
+        const freshQuads = getQuadrants();
+        const sessionMap = {};
+        for (const s of all) sessionMap[s.name] = s;
+
+        html += `<div class="col-span-full" data-section="pinned">`;
+        html += `<div style="display:flex;align-items:center;gap:10px;color:${t.sectionLabelPinned};font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:12px;">
+          <span style="width:6px;height:6px;border-radius:50%;background:${t.sectionLabelPinned};opacity:0.6;flex-shrink:0;"></span>
+          Pinned
+          <div style="flex:1;height:1px;background:linear-gradient(90deg,${t.sectionLabelPinned}33,transparent);"></div>
+        </div>`;
+
+        html += `<div class="matrix-grid">`;
+        for (const qid of ['Q1', 'Q2', 'Q3', 'Q4']) {
+          const qcfg = QUAD_CONFIG[qid];
+          const qSessions = _quadrantOrder(freshQuads[qid] || [], sessionMap, _queueNum);
+
+          html += `<div class="quadrant" data-quadrant="${qid}" style="background:${qcfg.tint};border:1px solid ${qcfg.border};">`;
+          html += `<div style="font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${t.quadLabelColor};margin-bottom:8px;display:flex;align-items:center;gap:6px;">
+            <span style="font-size:12px;opacity:0.6;">${QUAD_DOTS[qid]}</span>
+            ${QUAD_LABELS[qid]}
+          </div>`;
+
+          /* Both the cards and the "empty" placeholder are always in the DOM;
+           * the filter pass shows one or the other, so hiding the last card in
+           * a quadrant does not leave an empty box behind. */
+          html += `<div class="quadrant-cards">`;
+          const items = groupQuadrantSessions(qSessions);
+          for (const item of items) {
+            html += item.type === 'group'
+              ? renderProjectGroup(item, t)
+              : renderCard(item.session, true);
+          }
+          html += `</div>`;
+          html += `<div data-quad-empty style="display:none;text-align:center;padding:12px;color:${t.emptyText};font-size:11px;border:1px dashed ${t.emptyBorder};border-radius:12px;">드래그하여 추가</div>`;
+          html += `</div>`;
+        }
+        html += `</div></div>`;
+      }
+
+      if (hasBothGroups) {
+        html += `<div class="col-span-full" data-section="others" style="display:flex;align-items:center;gap:10px;color:${t.sectionLabelOthers};font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;margin-top:8px;">
+          <span style="width:6px;height:6px;border-radius:50%;background:${t.sectionLabelOthers};opacity:0.4;flex-shrink:0;"></span>
+          Others
+          <div style="flex:1;height:1px;background:linear-gradient(90deg,${t.sectionLabelOthers}33,transparent);"></div>
+        </div>`;
+      }
+      if (normalSessions.length > 0) {
+        html += renderTabFolders(normalSessions, t);
+      }
+
+      // childNodes, not children: the text between the cards would stay
+      // behind every rebuild and pile up while the board is left open
+      // (tests/test_grid_render_leak_live.py).
+      Array.from(grid.childNodes).forEach(el => {
+        if (el !== emptyState) el.remove();
+      });
+      grid.insertAdjacentHTML('afterbegin', html);
+      applyFilterVisibility();
+
+      if (data.updated_at) {
+        lastUpdateEl.classList.remove('hidden');
+        lastUpdateEl.querySelector('time').textContent = formatAge(data.updated_at);
+      }
+    }
+
+    // --- Pin button event delegation ---
+    grid.addEventListener('click', (e) => {
+      if (isDragging) return;
+      const btn = e.target.closest('[data-pin-session]');
+      if (!btn) return;
+      e.stopPropagation();
+      // No .then(render) here: togglePin paints the change itself, before it
+      // goes anywhere near the network, and repaints again once the server
+      // has confirmed it.
+      togglePin(btn.dataset.pinSession);
+    });
+
+    // =============================================
+    // Pointer Events — e014-T1: pointerType-aware DnD
+    // =============================================
+
+    // e014-T1: Click suppression for mouse/pen drag
+    function _addClickGuard() {
+      document.removeEventListener('click', _clickGuardHandler, true);
+      document.addEventListener('click', _clickGuardHandler, true);
+    }
+    function _removeClickGuard() {
+      document.removeEventListener('click', _clickGuardHandler, true);
+    }
+    function _clickGuardHandler(e) {
+      if (_dragConfirmed) {
+        e.preventDefault();
+        e.stopPropagation();
+        setTimeout(() => { _dragConfirmed = false; }, 0);
+      }
+    }
+
+    // Cards and the queue's rows lift the same way. A row only moves within
+    // the queue -- dropped anywhere else it goes back where it was, and × is
+    // the one way out; a card can go to a quadrant or into the queue.
+    function initDrag(e) {
+      const row = e.target.closest('[data-queue-row]');
+      const card = row || e.target.closest('[data-session-name]');
+      if (!card) return;
+      if (e.target.closest('[data-pin-session]')) return;
+      if (e.target.closest('[data-delete-session]')) return;
+      if (e.target.closest('[data-queue-remove]')) return;
+
+      const sessionName = row ? row.dataset.queueRow : card.dataset.sessionName;
+      // An unpinned card used to stay put. With the queue open it has
+      // somewhere to go, so it lifts too.
+      if (!row && !getPinned().has(sessionName) && !_queueOpen) return;
+
+      const rect = card.getBoundingClientRect();
+      const ptype = e.pointerType; // 'mouse', 'pen', or 'touch'
+
+      _dragState = {
+        sessionName,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        offsetX: e.clientX - rect.left,
+        offsetY: e.clientY - rect.top,
+        pointerId: e.pointerId,
+        pointerType: ptype,
+        downTime: Date.now(),
+        fromQueue: !!row,
+        card
+      };
+
+      if (ptype === 'touch') {
+        // Touch: long-press mode (500ms + 10px deadzone)
+        card.setPointerCapture(e.pointerId);
+        const ring = card.querySelector('.long-press-ring');
+        if (ring) ring.classList.add('active');
+        _pressTimer = setTimeout(() => {
+          _pressTimer = null;
+          activateDrag();
+        }, 500);
+      } else {
+        // Mouse/Pen: immediate drag mode (5px threshold)
+        // pen: 50ms minimum contact guard (palm rejection)
+        _addClickGuard();
+        // No setPointerCapture for mouse/pen — document-level listeners suffice
+      }
+    }
+
+    // Which slot of the queue a pointer at (x, y) means: the index of the
+    // row it lands before, or rects.length for the end. `rects` are the rows
+    // as drawn, in order. A row alone on its line (the phone's single column)
+    // is split top/bottom; one that shares its line is split left/right, which
+    // is how the eye reads a wrapped list. Anything above a row's line is
+    // before it. Shared with the console's queue panel (ctbQueueSlotAt).
+    function _queueSlotAt(rects, x, y) {
+      for (let i = 0; i < rects.length; i++) {
+        const r = rects[i];
+        if (y < r.top) return i;
+        if (y >= r.bottom) continue;
+        const alone = !rects.some((o, j) => j !== i && o.top < r.bottom && o.bottom > r.top);
+        if (alone ? y < r.top + r.height / 2 : x < r.left + r.width / 2) return i;
+      }
+      return rects.length;
+    }
+
+    // The insertion line: one fixed element, moved rather than recreated on
+    // every pointermove, and hidden (not removed) between drags.
+    let _dropMarker = null;
+    function _showDropMarker(t) {
+      if (!t || !t.rect) { _hideDropMarker(); return; }
+      if (!_dropMarker) {
+        _dropMarker = document.createElement('div');
+        _dropMarker.setAttribute('data-drop-marker', '');
+        _dropMarker.style.cssText = 'position:fixed;pointer-events:none;z-index:9998;'
+          + 'background:#60a5fa;border-radius:2px;box-shadow:0 0 6px rgba(96,165,250,0.8);';
+        document.body.appendChild(_dropMarker);
+      }
+      const r = t.rect;
+      const m = _dropMarker.style;
+      if (t.alone) {
+        m.left = r.left + 'px'; m.width = r.width + 'px'; m.height = '3px';
+        m.top = ((t.edge === 'start' ? r.top - 4 : r.bottom + 1)) + 'px';
+      } else {
+        m.top = r.top + 'px'; m.height = r.height + 'px'; m.width = '3px';
+        m.left = ((t.edge === 'start' ? r.left - 4 : r.right + 1)) + 'px';
+      }
+      m.display = 'block';
+    }
+    function _hideDropMarker() {
+      if (_dropMarker) _dropMarker.style.display = 'none';
+    }
+
+    function activateDrag() {
+      if (!_dragState) return;
+      isDragging = true;
+      _dragConfirmed = true; // suppress upcoming click event
+
+      const card = _dragState.card;
+      const ring = card.querySelector('.long-press-ring');
+      if (ring) ring.classList.remove('active');
+
+      if (navigator.vibrate) navigator.vibrate(50);
+
+      _ghostEl = card.cloneNode(true);
+      _ghostEl.classList.add('drag-ghost');
+      _ghostEl.style.width = card.offsetWidth + 'px';
+      _ghostEl.style.left = (_dragState.lastX - _dragState.offsetX) + 'px';
+      _ghostEl.style.top = (_dragState.lastY - _dragState.offsetY) + 'px';
+      document.body.appendChild(_ghostEl);
+
+      card.style.opacity = '0.3';
+      resetDragTimeout();
+    }
+
+    function onPointerMove(e) {
+      if (!_dragState) return;
+
+      _dragState.lastX = e.clientX;
+      _dragState.lastY = e.clientY;
+      const dx = e.clientX - _dragState.startX;
+      const dy = e.clientY - _dragState.startY;
+      const moved = Math.hypot(dx, dy);
+
+      if (_dragState.pointerType === 'touch') {
+        // Touch: long-press pending
+        if (_pressTimer) {
+          // Scroll detection: vertical-dominant movement > 10px → cancel drag, allow scroll
+          if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 10) {
+            clearTimeout(_pressTimer); _pressTimer = null;
+            const ring = _dragState.card.querySelector('.long-press-ring');
+            if (ring) ring.classList.remove('active');
+            try { _dragState.card.releasePointerCapture(_dragState.pointerId); } catch {}
+            _dragState = null;
+            return;
+          }
+          if (moved > 10) {
+            clearTimeout(_pressTimer); _pressTimer = null;
+            const ring = _dragState.card.querySelector('.long-press-ring');
+            if (ring) ring.classList.remove('active');
+            try { _dragState.card.releasePointerCapture(_dragState.pointerId); } catch {}
+            _dragState = null;
+            return;
+          }
+        }
+      } else {
+        // Mouse/Pen: immediate drag — 5px threshold to confirm
+        if (!isDragging && moved >= 5) {
+          // Pen: 50ms minimum contact guard
+          if (_dragState.pointerType === 'pen' && (Date.now() - _dragState.downTime) < 50) {
+            // Too fast for pen — treat as palm, cancel
+            _dragConfirmed = false;
+            _removeClickGuard();
+            _dragState = null;
+            return;
+          }
+          activateDrag();
+        }
+      }
+
+      if (!isDragging || !_ghostEl) return;
+
+      _ghostEl.style.left = (e.clientX - _dragState.offsetX) + 'px';
+      _ghostEl.style.top = (e.clientY - _dragState.offsetY) + 'px';
+
+      _ghostEl.style.display = 'none';
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      _ghostEl.style.display = '';
+
+      document.querySelectorAll('.quadrant').forEach(q => q.classList.remove('drag-over'));
+      const inQueue = !!(_queueOpen && el && el.closest('#queue-list'));
+      queueList.classList.toggle('drag-over', inQueue);
+      if (inQueue) {
+        _showDropMarker(_queueDropTarget(e.clientX, e.clientY, _dragState.sessionName));
+      } else {
+        _hideDropMarker();
+        const quad = !_dragState.fromQueue && el && el.closest('.quadrant');
+        if (quad) quad.classList.add('drag-over');
+      }
+      resetDragTimeout();
+    }
+
+    function onPointerUp(e) {
+      // Touch: long-press pending → was a tap
+      if (_pressTimer) {
+        clearTimeout(_pressTimer); _pressTimer = null;
+        if (_dragState) {
+          const ring = _dragState.card.querySelector('.long-press-ring');
+          if (ring) ring.classList.remove('active');
+          if (_dragState.pointerType === 'touch') {
+            try { _dragState.card.releasePointerCapture(_dragState.pointerId); } catch {}
+          }
+        }
+        _dragState = null;
+        return;
+      }
+
+      // Mouse/Pen: not dragging → was a click, let it through
+      if (!isDragging) {
+        if (_dragState) {
+          // Pen: 50ms guard — release without drag
+          if (_dragState.pointerType === 'pen' && (Date.now() - _dragState.downTime) < 50) {
+            _dragConfirmed = false;
+          }
+          _dragState = null;
+          _removeClickGuard();
+        }
+        return;
+      }
+
+      finalizeDrop(e.clientX, e.clientY);
+    }
+
+    function finalizeDrop(x, y) {
+      if (_ghostEl) {
+        _ghostEl.style.display = 'none';
+        const el = document.elementFromPoint(x, y);
+        _ghostEl.remove();
+        _ghostEl = null;
+
+        // No repaint chained here: _pinChange paints the change itself, and
+        // one that changed nothing should not repaint at all.
+        if (_dragState) {
+          const name = _dragState.sessionName;
+          const quad = el && el.closest('[data-quadrant]');
+          if (_queueOpen && el && el.closest('#queue-list')) {
+            const target = _queueDropTarget(x, y, name);
+            if (!target.unchanged) queueInsert(name, target.before);
+          } else if (quad && !_dragState.fromQueue) {
+            moveToQuadrant(name, quad.dataset.quadrant);
+          }
+        }
+      }
+
+      if (_dragState && _dragState.card) {
+        _dragState.card.style.opacity = '';
+        if (_dragState.pointerType === 'touch') {
+          try { _dragState.card.releasePointerCapture(_dragState.pointerId); } catch {}
+        }
+      }
+
+      document.querySelectorAll('.quadrant').forEach(q => q.classList.remove('drag-over'));
+      queueList.classList.remove('drag-over');
+      _hideDropMarker();
+      isDragging = false;
+      _dragConfirmed = false;
+      _dragState = null;
+      clearDragTimeout();
+      _removeClickGuard();
+
+      if (lastSSEData) render(lastSSEData);
+    }
+
+    function cancelDrag() {
+      if (_ghostEl) { _ghostEl.remove(); _ghostEl = null; }
+      if (_dragState && _dragState.card) {
+        _dragState.card.style.opacity = '';
+        if (_dragState.pointerType === 'touch') {
+          try { _dragState.card.releasePointerCapture(_dragState.pointerId); } catch {}
+        }
+      }
+      document.querySelectorAll('.quadrant').forEach(q => q.classList.remove('drag-over'));
+      queueList.classList.remove('drag-over');
+      _hideDropMarker();
+      isDragging = false;
+      _dragConfirmed = false;
+      _dragState = null;
+      if (_pressTimer) { clearTimeout(_pressTimer); _pressTimer = null; }
+      clearDragTimeout();
+      _removeClickGuard();
+      if (lastSSEData) render(lastSSEData);
+    }
+
+    function resetDragTimeout() {
+      clearDragTimeout();
+      _dragTimeout = setTimeout(() => { cancelDrag(); }, 10000);
+    }
+    function clearDragTimeout() {
+      if (_dragTimeout) { clearTimeout(_dragTimeout); _dragTimeout = null; }
+    }
+
+    // Window blur: clean up drag state (prevent ghost drag after tab switch)
+    window.addEventListener('blur', () => {
+      if (isDragging || _dragState) cancelDrag();
+    });
+
+    document.addEventListener('contextmenu', (e) => {
+      if (isDragging || _pressTimer) e.preventDefault();
+    });
+
+    grid.addEventListener('pointerdown', initDrag);
+    queueList.addEventListener('pointerdown', initDrag);
+    document.addEventListener('pointermove', onPointerMove);
+    document.addEventListener('pointerup', onPointerUp);
+    document.addEventListener('pointercancel', () => { cancelDrag(); });
+
+    // --- SSE Connection ---
+    let evtSource = null;
+    let reconnectTimer = null;
+
+    // Whether the stream is open is our business; whether the board is current
+    // is the reader's. VSCode's port proxy buffers text/event-stream so
+    // EventSource never opens there, yet the fallback poll kept every card
+    // up to date -- and the header still said Disconnected.
+    let sseOpen = false;
+    let lastDataAt = 0;
+    const SSE_DOWN_POLL_MS = 5000;   // a stale board on your own screen is worse
+    const POLL_MS = 30000;           // than one more small GET
+
+    function setConnected(ok) {
+      sseOpen = ok;
+      paintConnection();
+    }
+
+    function paintConnection() {
+      const t = getThemeColors();
+      const fresh = lastDataAt && (Date.now() - lastDataAt) < SSE_DOWN_POLL_MS * 3;
+      const live = sseOpen || fresh;
+      connDot.className = `inline-block w-2 h-2 rounded-full ${live ? t.connDotOk : t.connDotFail}`;
+      connStatus.lastChild.textContent = sseOpen ? ' Connected'
+        : fresh ? ' 폴링 중' : ' Disconnected';
+    }
+
+    async function connect() {
+      if (evtSource) evtSource.close();
+
+      // Through the pin queue, so a tap still in flight is not overwritten and
+      // a body that is not a pin set is not taken as one. A failed read leaves
+      // _pinnedLoaded false: writes stay refused, and maybeRefreshPinned
+      // retries from the next render instead of waiting out its throttle.
+      await refreshPinned();
+      _pinnedCheckedAt = Date.now();
+
+      fetch('/api/sessions', { cache: 'no-store' })
+        .then(r => r.json())
+        .then(render)
+        .catch(() => {});
+
+      evtSource = new EventSource('/api/sessions/stream');
+
+      evtSource.addEventListener('sessions', (e) => {
+        try {
+          const data = JSON.parse(e.data);
+          render(data);
+          // Pins are shared server state, and were read once at connect: a pin
+          // made in another client stayed invisible here until a reload, which
+          // is exactly what the phone showed. Cheap enough to re-read on a
+          // timer rather than make someone refresh.
+          maybeRefreshPinned();
+        } catch (err) {
+          console.error('Failed to parse SSE data:', err);
+        }
+      });
+
+      evtSource.onopen = () => {
+        setConnected(true);
+        if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      };
+
+      evtSource.onerror = () => {
+        setConnected(false);
+        evtSource.close();
+        // Clear any existing reconnect timer before scheduling a new one.
+        // Without this, rapid onerror events (e.g. WebView panel hidden/shown)
+        // accumulate stale timers that each call connect(), creating multiple
+        // overlapping EventSource instances and exhausting HTTP connections.
+        if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+        reconnectTimer = setTimeout(connect, 3000);
+      };
+    }
+
+    // T3: No wrapper needed — lastSSEData is set inline in render()
+    function refreshRender() {
+      if (lastSSEData) render(lastSSEData);
+    }
+    setInterval(refreshRender, 10000);
+    setInterval(() => {
+      // Only worth a request when the stream is not already feeding us.
+      if (sseOpen && (Date.now() - lastDataAt) < POLL_MS) return;
+      fetch('/api/sessions', { cache: 'no-store' })
+        .then(r => r.json())
+        .then(data => { render(data); maybeRefreshPinned(); })
+        .catch(() => {});
+    }, SSE_DOWN_POLL_MS);
+    setInterval(paintConnection, 2000);
+
+    /* Coming back to the page must not mean waiting for a timer.
+     *
+     * A hidden tab has its intervals throttled to about one a minute, and a
+     * VSCode webview that is not the visible panel is suspended outright. In a
+     * browser the stream catches up the moment it resumes, but the webview has
+     * no stream at all -- its port proxy buffers text/event-stream, so
+     * EventSource never opens there and the 5s poll is the only thing feeding
+     * the board. Switch to the panel and you were looking at whatever it last
+     * managed to fetch, which is how a session that is working shows as idle in
+     * VSCode while the browser has it right. */
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) return;
+      fetch('/api/sessions', { cache: 'no-store' }).then(r => r.json()).then(render).catch(() => {});
+      // Coming back is when the pins are most likely stale: read them now.
+      maybeRefreshPinned(true);
+    });
+
+    function pollTicketLinks() {
+      const receiveTime = Date.now();
+      fetch('/api/session-ticket-links')
+        .then(r => {
+          const serverTime = parseInt(r.headers.get('X-Server-Time') || '0', 10);
+          const ttl = parseInt(r.headers.get('X-Badge-TTL') || '30', 10);
+          if (serverTime) {
+            _ticketClockOffset = serverTime * 1000 - receiveTime;
+            // clamp offset to ±30s to avoid wild skew
+            _ticketClockOffset = Math.max(-30000, Math.min(30000, _ticketClockOffset));
+          }
+          _ticketLinksStaleAt = receiveTime + ttl * 1000;
+          return r.json();
+        })
+        .then(data => {
+          _ticketLinks = data.links || {};
+          refreshRender();
+        })
+        .catch(() => {});
+    }
+    pollTicketLinks();
+    setInterval(pollTicketLinks, 30000);
+
+    // --- Clipboard helper ---
+    function _execCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try { document.execCommand('copy'); } catch (_) {}
+      document.body.removeChild(ta);
+    }
+    function copyToClipboard(text, onSuccess) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(onSuccess).catch(() => { _execCopy(text); onSuccess(); });
+      } else {
+        _execCopy(text);
+        onSuccess();
+      }
+    }
+
+    // --- Copy session names ---
+    btnCopyNames.addEventListener('click', () => {
+      const text = sortedSessionNames.join('\n');
+      copyToClipboard(text, () => {
+        const orig = btnCopyNames.textContent;
+        btnCopyNames.textContent = 'Copied!';
+        setTimeout(() => { btnCopyNames.textContent = orig; }, 1500);
+      });
+    });
+
+    // --- Device detection: mobile = no terminal to focus ---
+    // The question this answers is not "small screen" but "can this device
+    // focus the tmux client?" A coarse pointer means a touch device, which is
+    // always remote from the terminal — tablets included.
+    // Deliberately no width test: a phone in landscape is over 768px (iPhone
+    // 14: 852px), so a width cutoff flipped the card tap to the desktop branch
+    // on rotation, where the focus cannot land.
+    function isMobile() {
+      return window.matchMedia('(pointer: coarse)').matches;
+    }
+
+    // --- Card toast helper ---
+    function showCardToast(card, text, color) {
+      const old = card.querySelector('.copy-toast');
+      if (old) old.remove();
+      const toast = document.createElement('div');
+      toast.className = 'copy-toast';
+      const dark = isDark();
+      const isGreen = color === 'green';
+      /* Readable on every ground: the light and parchment boards get the
+       * deeper pigments, dark keeps the bright ones. */
+      const fg = dark ? (isGreen ? '#34d399' : '#fb923c')
+        : isParchment() ? (isGreen ? '#2f6f50' : '#9a5a12') : (isGreen ? '#047857' : '#b45309');
+      const bg = isGreen
+        ? (dark ? 'rgba(52,211,153,0.15)' : 'rgba(52,211,153,0.1)')
+        : (dark ? 'rgba(251,146,60,0.15)' : 'rgba(251,146,60,0.1)');
+      toast.style.cssText = `position:absolute;bottom:4px;left:12px;right:12px;text-align:center;font-size:11px;font-weight:600;color:${fg};background:${bg};border-radius:8px;padding:3px 8px;z-index:10;`;
+      toast.textContent = text;
+      card.appendChild(toast);
+      setTimeout(() => toast.remove(), 1600);
+    }
+
+    // --- Card border flash helper ---
+    function flashCard(card, color) {
+      const isGreen = color === 'green';
+      const rgba1 = isGreen ? 'rgba(52,211,153,0.6)' : 'rgba(251,146,60,0.6)';
+      const rgba2 = isGreen ? 'rgba(52,211,153,0.3)' : 'rgba(251,146,60,0.3)';
+      card.style.transition = 'box-shadow 0.15s ease';
+      card.style.boxShadow = `0 0 0 2px ${rgba1}, 0 0 12px ${rgba2}`;
+      setTimeout(() => { card.style.boxShadow = ''; card.style.transition = ''; }, 600);
+    }
+
+    // --- Copy fallback with toast ---
+    function copyFallback(card, cmd, message) {
+      copyToClipboard(cmd, () => {
+        flashCard(card, 'orange');
+        showCardToast(card, message, 'orange');
+      });
+    }
+
+    // --- Focus session (desktop) ---
+    // Detect VSCode webview: acquireVsCodeApi is available only inside webview
+    const _vscodeApi = (typeof acquireVsCodeApi === 'function') ? acquireVsCodeApi() : null;
+
+    function focusSession(card, name) {
+      const cmd = `/sessions ${name}`;
+
+      if (_vscodeApi) {
+        // Inside VSCode webview: postMessage directly to extension
+        // VSCode already has window focus → terminal switch + keyboard focus works instantly
+        _vscodeApi.postMessage({ type: 'focusSession', session: name });
+        flashCard(card, 'green');
+        showCardToast(card, `Focused ${name.replace(/^(?:claude|codex)[_-]/, '')}`, 'green');
+        return;
+      }
+
+      // Browser: REST API for tmux switch-client + signal file for VSCode extension
+      ctbControl.send('/api/focus-session', {
+        method: 'POST',
+        body: JSON.stringify({ session: name }),
+      })
+        .then(res => res.json().then(data => ({ ok: res.ok, data })))
+        .then(({ ok, data }) => {
+          if (ok && data.status === 'focused') {
+            flashCard(card, 'green');
+            const label = data.claude_started
+              ? `Starting Claude in ${name.replace(/^(?:claude|codex)[_-]/, '')}`
+              : `Focused ${name.replace(/^(?:claude|codex)[_-]/, '')}`;
+            showCardToast(card, label, 'green');
+          } else if (data.error === 'no_attached_client') {
+            // Nothing to focus and nowhere to paste a `/sessions` command, so
+            // hand over the one control that works without a terminal.
+            showCardToast(card, '터미널 미연결 — 콘솔로 엽니다', 'orange');
+            window.ctbConsole.open(name);
+          } else {
+            copyFallback(card, cmd, 'Focus failed — copied');
+          }
+        })
+        .catch(() => {
+          copyFallback(card, cmd, 'Network error — copied');
+        });
+    }
+
+    /* The number chords live in session-control.js, which has no reach into
+     * this scope. Inside the VSCode webview they have to focus the terminal
+     * rather than open a console -- the webview's port proxy forwards only GET,
+     * so a console there can be read but never typed into, which is not what
+     * "switch to session 3" means. Same action a card click performs. */
+    window.ctbFocusSession = function (name) {
+      const cards = Array.from(grid.querySelectorAll('[data-session-name]'));
+      const card = cards.find(c => c.dataset.sessionName === name);
+      if (!card) return false;
+      focusSession(card, name);
+      return true;
+    };
+
+    /* Importance and notifications from inside the console.
+     *
+     * The quadrant is set by dragging a card, and completion pushes go out for
+     * pinned sessions only -- both of which live on the board, behind a
+     * full-bleed sheet. Reaching them meant closing the console, finding the
+     * card, dragging it, and opening the console again. `qid` is 'Q1'..'Q4',
+     * or null to unpin (which is also what turns notifications off). */
+    window.ctbSetQuadrant = function (name, qid) {
+      if (qid === null || qid === undefined) {
+        return _pinChange((q) => { _removeFromQuads(q, name); return q; });
+      }
+      if (!QUAD_LABELS[qid]) return Promise.resolve();
+      return moveToQuadrant(name, qid);
+    };
+    window.ctbQuadLabels = QUAD_LABELS;
+
+    /* 처리 순서 from inside the console: the same writes the panel makes,
+     * through the same pin queue, so the board's set stays the one source of
+     * truth. `before` is a session name or null for the end. Each resolves
+     * to whether the write landed, like ctbSetQuadrant. */
+    window.ctbQueueInsert = queueInsert;
+    window.ctbQueueRemove = queueRemove;
+    window.ctbQueueSlotAt = _queueSlotAt;
+    window.ctbQueuePrune = queuePrune;
+
+    /* A drag in progress, or a long-press that is about to become one. The
+     * board's own render() already refuses to repaint mid-drag; anything that
+     * would throw a sheet over the drop target has to ask the same question,
+     * and the drag state lives in this closure. */
+    window.ctbBoardBusy = function () {
+      return isDragging || !!_pressTimer;
+    };
+
+    // --- Card tap handler: mobile=console, desktop=focus ---
+    // The card action is whatever that device can actually do with a session.
+    // On a phone that is the console (there is no terminal to focus); on a
+    // desktop it is the tmux focus, which the console cannot replace.
+    // The in-card buttons opt out: this listener sits on the grid, so it runs
+    // before the console's own document-level listener and its
+    // stopPropagation() comes too late to cancel us.
+    grid.addEventListener('click', (e) => {
+      if (_dragConfirmed) return;
+      if (e.target.closest('[data-pin-session]')) return;
+      if (e.target.closest('[data-delete-session]')) return;
+      if (e.target.closest('[data-console-session]')) return;
+      const card = e.target.closest('[data-session-name]');
+      if (!card) return;
+      const name = card.dataset.sessionName;
+      if (isMobile()) {
+        window.ctbConsole.open(name);
+      } else {
+        focusSession(card, name);
+      }
+    });
+
+    // =============================================
+    // Session deletion — safety check + guarded modal
+    // =============================================
+    const deleteModal = document.getElementById('delete-modal');
+    const deleteModalTitle = document.getElementById('delete-modal-title');
+    const deleteModalBody = document.getElementById('delete-modal-body');
+    const deleteModalConfirm = document.getElementById('delete-modal-confirm');
+    const deleteModalCancel = document.getElementById('delete-modal-cancel');
+    const deleteModalBox = document.getElementById('delete-modal-box');
+    let _deleteConfirmHandler = null;
+
+    function closeDeleteModal() {
+      deleteModal.style.display = 'none';
+      if (_deleteConfirmHandler) {
+        deleteModalConfirm.removeEventListener('click', _deleteConfirmHandler);
+        _deleteConfirmHandler = null;
+      }
+    }
+    deleteModalCancel.addEventListener('click', closeDeleteModal);
+    deleteModal.addEventListener('click', (e) => { if (e.target === deleteModal) closeDeleteModal(); });
+
+    function _themeModal() {
+      const t = getThemeColors();
+      deleteModalBox.style.background = getThemeColors().panelBg;
+      deleteModalBox.style.borderColor = t.cardBorder;
+      deleteModalBox.style.color = t.textPrimary;
+      deleteModalBody.style.color = t.textSecondary;
+    }
+
+    function _setConfirmBtn(label, danger) {
+      deleteModalConfirm.textContent = label;
+      deleteModalConfirm.style.background = danger ? 'rgba(239,68,68,0.9)' : 'rgba(239,68,68,0.75)';
+      deleteModalConfirm.style.color = '#fff';
+      deleteModalConfirm.style.borderColor = danger ? '#ef4444' : 'transparent';
+    }
+
+    function _bindConfirm(fn) {
+      if (_deleteConfirmHandler) deleteModalConfirm.removeEventListener('click', _deleteConfirmHandler);
+      _deleteConfirmHandler = fn;
+      deleteModalConfirm.addEventListener('click', fn);
+    }
+
+    // Trash-button delete: the same protocol as the console's Ctrl+Q. POST
+    // delete with {force:false, allow_worktree:true}; a plain session that
+    // comes back 409 retries once with {force:true, allow_worktree:false}
+    // (its delete only kills tmux -- files and commits stay, Alt/Option+
+    // Shift+Q restores it); a worktree that comes back 409 needs one
+    // confirmation before a force moves it to the repo's trash.
+    //
+    // Pure decision, exposed for tests the way session-control.js exposes
+    // _closeStep: given the response status/body and whether this was
+    // already the forced retry, decide what to do next.
+    function _boardDeleteDecision(status, body, forced) {
+      if (status === 200 && body && body.status === 'deleted') return 'done';
+      if (status === 409) {
+        if (body && body.check && body.check.is_worktree) return 'confirm-worktree';
+        if (!forced) return 'retry-plain';
+      }
+      return 'error';
+    }
+    window.ctbBoardDeleteDecision = _boardDeleteDecision;
+
+    function postSessionDelete(name, force, allowWorktree) {
+      return ctbControl.send(`/api/sessions/${encodeURIComponent(name)}/delete`, {
+        method: 'POST',
+        body: JSON.stringify({ force, allow_worktree: allowWorktree }),
+      }).then(res => res.json().catch(() => ({})).then(body => ({ status: res.status, body })));
+    }
+
+    function _altKeyName() {
+      return /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent) ? 'Option' : 'Alt';
+    }
+
+    function _deleteErrorMsg(r) {
+      return '삭제 실패: ' + ((r.body && (r.body.error || r.body.status)) || `HTTP ${r.status}`);
+    }
+
+    function refreshGrid() {
+      fetch('/api/sessions', { cache: 'no-store' }).then(r => r.json()).then(render).catch(() => {});
+    }
+
+    // Guarded by session name, not by the button element: a card re-render
+    // (the grid redraws on every SSE tick) swaps in a fresh, enabled button
+    // mid-request, and a disabled-element check on that new button would
+    // never see this name as busy.
+    const _deleteInFlight = new Set();
+
+    function performWorktreeDelete(name) {
+      return postSessionDelete(name, true, true).then((r) => {
+        if (r.status === 200 && r.body.status === 'deleted') {
+          refreshGrid();
+        } else {
+          showToast(_deleteErrorMsg(r), true);
+        }
+      }).catch(() => showToast('네트워크 오류로 삭제하지 못했습니다.', true));
+    }
+
+    async function handleTrashClick(btn, name) {
+      if (_deleteInFlight.has(name)) return;
+      _deleteInFlight.add(name);
+      btn.disabled = true;
+      btn.style.opacity = '0.4';
+      try {
+        const r = await postSessionDelete(name, false, true);
+        const step = _boardDeleteDecision(r.status, r.body, false);
+        if (step === 'done') {
+          refreshGrid();
+        } else if (step === 'confirm-worktree') {
+          renderForceConfirm(name, r.body.check || {}, () => {
+            closeDeleteModal();
+            performWorktreeDelete(name);
+          });
+        } else if (step === 'retry-plain') {
+          const reasons = (r.body.check && r.body.check.reasons) || [];
+          const r2 = await postSessionDelete(name, true, false);
+          const step2 = _boardDeleteDecision(r2.status, r2.body, true);
+          if (step2 === 'done') {
+            refreshGrid();
+            if (reasons.length) {
+              showToast('닫음 · ' + name + ' · ' + reasons.join(' · ') + ' · 복원은 ' + _altKeyName() + '+Shift+Q', false);
+            }
+          } else if (step2 === 'confirm-worktree') {
+            // The server's own check found a worktree the first answer
+            // missed -- the same thing applies here as a first-answer
+            // confirm-worktree: ask, do not report it as a failure.
+            renderForceConfirm(name, r2.body.check || {}, () => {
+              closeDeleteModal();
+              performWorktreeDelete(name);
+            });
+          } else {
+            showToast(_deleteErrorMsg(r2), true);
+          }
+        } else {
+          showToast(_deleteErrorMsg(r), true);
+        }
+      } catch (err) {
+        showToast('네트워크 오류로 삭제하지 못했습니다.', true);
+      } finally {
+        _deleteInFlight.delete(name);
+        btn.disabled = false;
+        btn.style.opacity = '';
+      }
+    }
+
+    // Inside the VSCode webview a fetch POST is blocked by portMapping (GET
+    // only), so the safety check alone decides the outcome and the actual
+    // delete is routed through the extension host, which reports back via a
+    // VSCode notification and the SSE stream removes the card.
+    async function handleVscodeDeleteClick(name) {
+      if (_deleteInFlight.has(name)) return;
+      _deleteInFlight.add(name);
+      try {
+        const res = await fetch(`/api/sessions/${encodeURIComponent(name)}/delete-check`, { cache: 'no-store' });
+        if (!res.ok) {
+          showToast('안전성 확인 실패 (HTTP ' + res.status + ')', true);
+          return;
+        }
+        const check = await res.json();
+        if (check.is_worktree && !check.safe) {
+          renderForceConfirm(name, check, () => {
+            closeDeleteModal();
+            _vscodeApi.postMessage({ type: 'deleteSession', session: name, force: true, allowWorktree: true });
+            refreshGrid();
+          });
+          return;
+        }
+        _vscodeApi.postMessage({ type: 'deleteSession', session: name, force: !check.safe, allowWorktree: false });
+        refreshGrid();
+      } catch (err) {
+        showToast('안전성 확인 실패: ' + String(err && err.message || err), true);
+      } finally {
+        // No response to wait for once the message is sent (or the check
+        // itself failed) -- nothing more will come back to clear this.
+        _deleteInFlight.delete(name);
+      }
+    }
+
+    function _checkSummaryHtml(check) {
+      const disp = escapeHtml(shortName(check.session || ''));
+      let rows = '';
+      if (check.is_worktree) rows += `<div>⎇ 워크트리 세션 — 강제 삭제 시 작업 디렉토리가 휴지통으로 옮겨집니다.</div>`;
+      if (check.reasons && check.reasons.length) {
+        rows += `<ul style="margin:8px 0 0 0;padding-left:18px;color:#fca5a5;">` +
+          check.reasons.map(r => `<li style="margin:2px 0;">${escapeHtml(r)}</li>`).join('') + `</ul>`;
+      }
+      return { disp, rows };
+    }
+
+    // Single confirmation for the one case the trash button cannot do
+    // without asking: an unsafe worktree, where a force moves the working
+    // directory (branch and changes included) to the repo's trash. A plain
+    // session never reaches this any more -- its retry is automatic and
+    // silent, like the console's Ctrl+Q.
+    function renderForceConfirm(name, check, onConfirm) {
+      _themeModal();
+      const { disp, rows } = _checkSummaryHtml(check);
+      deleteModalTitle.textContent = '⚠️ 강제 삭제 확인';
+      const alt = _altKeyName();
+      deleteModalBody.innerHTML =
+        `<div><strong>${disp}</strong> 세션을 <strong style="color:#ef4444;">강제로</strong> 삭제합니다.</div>` +
+        rows +
+        `<div style="margin-top:8px;">작업 디렉토리가 브랜치·변경사항째 <strong style="color:#ef4444;">휴지통</strong>으로 옮겨집니다. ` +
+        `<strong>7일</strong> 동안 ${alt}+Shift+Q로 복원할 수 있고, 그 뒤에는 삭제됩니다. 계속하시겠습니까?</div>`;
+      _setConfirmBtn('휴지통으로', true);
+      deleteModal.style.display = 'flex';
+      _bindConfirm(onConfirm);
+    }
+
+    grid.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-delete-session]');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (isDragging) return;
+      const name = btn.dataset.deleteSession;
+      if (_vscodeApi) handleVscodeDeleteClick(name);
+      else handleTrashClick(btn, name);
+    });
+
+    // Keyboard navigation between cards: arrows move focus, Enter activates
+    // (same as a click). Cards carry tabindex="0" in renderCard().
+    grid.addEventListener('keydown', (e) => {
+      /* The console is drawn over this grid, and opening it from a card's 💬
+       * leaves focus on that card. Without this, a chord aimed at the console
+       * -- Cmd+Shift+Arrow pages its output -- also walked focus to the card
+       * behind the sheet, and the next bare Enter opened whatever session it
+       * had landed on. Same guard the Ctrl+F handler above uses. */
+      if (window.ctbConsole && window.ctbConsole.isOpen && window.ctbConsole.isOpen()) return;
+      const card = e.target.closest('[data-session-name]');
+      if (!card) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        card.click();
+        return;
+      }
+      if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key)) {
+        e.preventDefault();
+        const cards = visibleCards();
+        const idx = cards.indexOf(card);
+        const next = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? cards[idx + 1] : cards[idx - 1];
+        if (next) next.focus();
+      }
+    });
+
+    // Start — apply theme first, then connect
+    applyTheme();
+    connect();
+
+    // Register service worker for PWA
+    if ('serviceWorker' in navigator) {
+      // Registered from the root: a worker's scope is the directory it is
+      // served from, and only a root scope controls this page. Phones still
+      // carry the old /static/ registration, which controls nothing but made
+      // getRegistrations() look healthy while push could not work at all.
+      navigator.serviceWorker.getRegistrations().then((regs) => {
+        for (const reg of regs) {
+          if (new URL(reg.scope).pathname !== '/') reg.unregister().catch(() => {});
+        }
+      }).catch(() => {});
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    }
+
+  </script>
+</body>
+</html>

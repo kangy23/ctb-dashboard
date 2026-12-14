@@ -1,0 +1,181 @@
+/* Result drawer inherits CTB's dark, light and parchment palettes. */
+#ctb-console .rf-layout { display:flex;flex:1 1 0;min-width:0;min-height:0;position:relative; }
+#ctb-console .rf-terminal { min-width:0; }
+#ctb-console .rf-layout.rf-open .rf-terminal > .con-well { min-height:0!important; }
+#ctb-console .rf-layout [hidden],#ctb-console .rf-toggle[hidden] { display:none!important; }
+#ctb-console .rf-panel,#ctb-console .rf-panel *,#ctb-console .rf-toggle { box-sizing:border-box; }
+#ctb-console .rf-panel {
+  position:relative;
+  --rf-border:var(--con-line,rgba(128,128,145,.24));
+  --rf-tone:var(--con-accent,#6366f1);
+  --rf-active:var(--con-accent-soft,rgba(129,140,248,.15));
+  --rf-surface:var(--con-well,#fff);
+  display:flex; flex-direction:column; flex:0 0 var(--rf-fraction,45%);
+  min-height:0; min-width:0; margin:0 0 4px; border:1px solid var(--rf-border);
+  border-radius:16px; overflow:hidden; background:var(--rf-surface);
+  color:var(--con-text); box-shadow:var(--con-well-edge); container:ctbresults / size;
+  font:500 13px/1.45 ui-sans-serif,system-ui,-apple-system,"Noto Sans KR",sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+#ctb-console .rf-layout.rf-large .rf-panel {position:fixed;inset:10px;z-index:42;margin:0;box-shadow:0 0 0 100vmax #0d0a1980;}
+#ctb-console .rf-layout.rf-large .rf-split {visibility:hidden;}
+#ctb-console .rf-split { flex:0 0 14px;min-height:0;display:grid;place-items:center;cursor:col-resize;touch-action:none; }
+#ctb-console .rf-split::after { content:"";width:4px;height:42px;border-radius:4px;background:var(--con-dim,#9396a1);opacity:.58; }
+#ctb-console .rf-split:is(:hover,:focus)::after,#ctb-console .rf-drag .rf-split::after { background:var(--con-accent);opacity:1; }
+#ctb-console .rf-drag { user-select:none; }
+#ctb-console .rf-drag iframe { pointer-events:none; }
+#ctb-console .rf-panel button,#ctb-console .rf-toggle {
+  display:inline-flex;justify-content:center;align-items:center;gap:5px;flex:none;
+  border:0; padding:0 9px; margin:0; min-height:32px;min-width:32px;border-radius:9px;
+  background:transparent; color:var(--con-text); cursor:pointer; line-height:1.25;
+  font-family:inherit;font-size:12px;font-weight:600;white-space:nowrap;transition:background .12s;
+}
+#ctb-console .rf-panel button:disabled { opacity:.34;cursor:default; }
+#ctb-console .rf-toggle { background:var(--con-tray);color:var(--con-muted);border-radius:12px;padding:0 11px; }
+#ctb-console .rf-toggle[aria-expanded=true],#ctb-console .rf-latest.rf-updated { color:var(--con-accent);background:var(--con-accent-soft); }
+#ctb-console .rf-badge { font-size:11px;font-weight:700;font-variant-numeric:tabular-nums; }
+#ctb-console .rf-badge:empty { display:none; }
+#ctb-console .rf-panel svg,#ctb-console .rf-toggle svg {
+  display:block;flex:none;width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;
+}
+#ctb-console .rf-panel :is(button,input,select,[tabindex]):focus-visible,
+#ctb-console .rf-toggle:focus-visible,#ctb-console .rf-split:focus-visible { outline:2px solid var(--con-accent);outline-offset:-2px; }
+@media (hover:hover) {
+  #ctb-console .rf-panel button:not(:disabled):hover,#ctb-console .rf-toggle:hover { background:var(--con-btn-hover); }
+  #ctb-console .rf-panel tbody tr:hover td { background:var(--rf-active); }
+}
+#ctb-console .rf-top { flex:none; border-bottom:1px solid var(--rf-border);padding:8px 12px 10px; }
+#ctb-console :is(.rf-bar,.rf-actions,.rf-tools,.rf-foot,.rf-pages,.rf-auto) { display:flex;align-items:center;min-width:0;flex:none;gap:6px; }
+#ctb-console .rf-actions { margin-top:5px;gap:8px; }
+#ctb-console .rf-title { overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;font-weight:700;font-size:14px; }
+#ctb-console .rf-kind { display:inline-flex;background:var(--rf-active);color:var(--rf-tone);font-size:11px;font-weight:700;padding:3px 7px;border-radius:6px; }
+#ctb-console .rf-kind:empty { display:none; }
+#ctb-console .rf-bar button { padding:0;color:var(--con-muted); }
+#ctb-console .rf-panel select,#ctb-console .rf-search {
+  min-width:0; height:31px; border:1px solid var(--rf-border);border-radius:8px;
+  padding:0 7px; background:var(--rf-surface); color:inherit; font:inherit; font-size:12px; text-overflow:ellipsis;
+}
+#ctb-console .rf-filter { flex:0 0 auto;max-width:28%; }
+#ctb-console .rf-jump { flex:1 1 0; }
+#ctb-console .rf-auto { cursor:pointer;color:var(--con-muted);font-size:12px;gap:5px;white-space:nowrap; }
+#ctb-console .rf-auto input { margin:0;accent-color:var(--rf-tone);width:14px;height:14px;cursor:pointer; }
+#ctb-console .rf-stage { flex:1 1 0;display:flex;min-width:0;min-height:0;overflow:hidden;position:relative; }
+#ctb-console .rf-empty { text-align:center;color:var(--con-muted);margin:auto;padding:12px;word-break:keep-all; }
+#ctb-console .rf-visual { flex:1;min-width:0;min-height:0;border:0;background:white; }
+#ctb-console :is(.rf-grid,.rf-picture) { flex:1;display:flex;flex-direction:column;min-height:0;min-width:0; }
+#ctb-console .rf-tools { padding:6px 12px;justify-content:space-between;gap:9px;color:var(--con-muted);font-size:12px; }
+#ctb-console .rf-tools button { color:inherit;padding:0 6px;min-height:28px; }
+#ctb-console .rf-port,#ctb-console .rf-table-scroll { flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain; }
+#ctb-console .rf-port {
+  position:relative;isolation:isolate;overflow:hidden;background:var(--con-tray);
+  user-select:none;-webkit-user-select:none;touch-action:none;cursor:zoom-in;outline-offset:-2px;
+}
+#ctb-console .rf-port img {
+  position:absolute;left:0;top:0;display:block;width:auto;height:auto;max-width:none;max-height:none;
+  margin:0;padding:0;visibility:hidden;transform-origin:0 0;pointer-events:none;-webkit-user-drag:none;
+}
+#ctb-console .rf-port.rf-full {cursor:zoom-out}
+#ctb-console .rf-port.rf-pannable {cursor:grab}
+#ctb-console .rf-port.rf-pannable.rf-grabbing {cursor:grabbing}
+#ctb-console .rf-picture .rf-tools {gap:5px;flex-wrap:wrap;min-width:0}
+#ctb-console .rf-zoom-group {display:flex;gap:4px;align-items:center;flex:none}
+#ctb-console .rf-zoom-group button {
+  border:1px solid var(--rf-border);color:var(--con-text);background:var(--con-btn);min-height:32px;
+  min-width:32px;touch-action:manipulation;line-height:1;
+}
+#ctb-console .rf-zoom-group :is(.rf-zoom-in,.rf-zoom-out) {font-size:20px;padding:0;font-weight:500}
+#ctb-console .rf-zoom-value {min-width:50px;text-align:center;font-weight:650;font-size:12px;color:var(--con-text);font-variant-numeric:tabular-nums}
+#ctb-console .rf-zoom-group button[aria-pressed=true] {color:var(--rf-tone);background:var(--rf-active);border-color:color-mix(in srgb,var(--rf-tone) 35%,transparent)}
+#ctb-console .rf-dim {font-size:11px;white-space:nowrap}
+@container ctbresults (max-width:395px) {
+  #ctb-console .rf-dim {display:none}
+  #ctb-console .rf-picture .rf-tools {padding:4px 6px;gap:3px;justify-content:center}
+  #ctb-console .rf-zoom-group {gap:3px}
+  #ctb-console .rf-zoom-value {min-width:44px;font-size:11px}
+  #ctb-console .rf-picture .rf-tools button {min-width:30px;min-height:30px;padding:0 5px}
+  #ctb-console .rf-pages {gap:2px;font-size:11px}
+}
+@container ctbresults (max-width:345px) {
+  #ctb-console .rf-picture:has(.rf-pages) .rf-zoom {display:none}
+}
+@container ctbresults (max-width:237px) {
+  #ctb-console .rf-picture .rf-zoom {display:none}
+}
+@container ctbresults (max-height:214px) {
+  #ctb-console .rf-picture .rf-zoom-group button {min-height:26px}
+}
+#ctb-console .rf-pages { font-weight:600; }
+#ctb-console .rf-pages button { background:var(--con-btn); }
+#ctb-console .rf-search { flex:1;max-width:300px; }
+#ctb-console .rf-size { flex:none;max-width:65%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }
+#ctb-console .rf-table-scroll { isolation:isolate;border-top:1px solid var(--rf-border); }
+#ctb-console .rf-panel table { min-width:100%;border-spacing:0;border-collapse:separate;font:inherit;font-size:12px;color:inherit;table-layout:auto;}
+#ctb-console .rf-panel :is(th,td) { padding:8px 11px;max-width:330px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:keep-all;text-align:left;vertical-align:top;border-bottom:1px solid var(--rf-border); }
+#ctb-console .rf-panel tr:nth-child(even) td { background:color-mix(in srgb,var(--rf-surface) 92%,var(--con-muted)); }
+#ctb-console .rf-panel th { position:sticky;top:0;z-index:2;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+#ctb-console .rf-panel :is(th,td):first-child { position:sticky;left:0;background:var(--rf-surface);box-shadow:1px 0 var(--rf-border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:145px;font-weight:600; }
+#ctb-console .rf-panel th:first-child { z-index:3; }
+#ctb-console .rf-panel thead tr th { background:var(--con-sheet);box-shadow:0 1px var(--rf-border); }
+#ctb-console .rf-panel .rf-number { text-align:right;white-space:nowrap; }
+#ctb-console .rf-foot { padding:7px 12px;border-top:1px solid var(--rf-border);gap:6px; }
+#ctb-console .rf-foot :is(.rf-prev,.rf-next) { background:var(--con-btn);border:1px solid var(--rf-border);padding:0 12px;min-height:34px; }
+#ctb-console .rf-index { min-width:54px;text-align:center;font-weight:700;font-size:12px; }
+#ctb-console .rf-note { flex:1;text-align:right;color:var(--con-muted);font-size:11px;white-space:nowrap;overflow:hidden; }
+@media(max-width:800px) {
+  #ctb-console .rf-layout { flex-direction:column; }
+  #ctb-console .rf-panel { margin:0;border-radius:12px; }
+  #ctb-console .rf-split { cursor:row-resize; }
+  #ctb-console .rf-split::after { height:4px;width:42px; }
+  #ctb-console .rf-toggle { padding:0 7px;gap:4px; }
+  #ctb-console .rf-toggle svg {display:none;}
+  #ctb-console .rf-layout.rf-large .rf-panel { inset:calc(6px + env(safe-area-inset-top)) 5px calc(6px + env(safe-area-inset-bottom)); }
+  #ctb-console .rf-search {font-size:16px;}
+}
+@container ctbresults (max-width:430px) {
+  #ctb-console .rf-top {padding:4px 8px 6px;}
+  #ctb-console .rf-foot {padding:4px 7px;justify-content:space-between;}
+  #ctb-console .rf-bar,#ctb-console .rf-actions,#ctb-console .rf-foot {gap:3px;}
+  #ctb-console .rf-note {display:none;}
+  #ctb-console .rf-panel button {padding:0 6px;}
+  #ctb-console .rf-panel :is(.rf-prev,.rf-next) {padding:0 7px;}
+  #ctb-console .rf-panel select {padding:0 4px;}
+  #ctb-console .rf-index {min-width:42px;}
+  #ctb-console .rf-auto {font-size:11px;}
+}
+@container ctbresults (max-height:310px) {
+  #ctb-console .rf-top {padding:2px 7px;}
+  #ctb-console .rf-actions {display:none;}
+  #ctb-console .rf-foot {padding:2px 7px;}
+  #ctb-console .rf-tools {padding:2px 7px;}
+  #ctb-console .rf-search {height:26px;}
+  #ctb-console .rf-foot :is(.rf-prev,.rf-next) { min-height:31px; }
+  #ctb-console .rf-panel :is(th,td) {padding:5px 8px;}
+}
+@container ctbresults (max-height:155px) {
+  #ctb-console .rf-stage:not(:has(.rf-picture)),#ctb-console .rf-foot { display:none; }
+  /* With very little height, combine the window and image controls in one
+     row. Leave the whole remaining surface for the image. */
+  #ctb-console .rf-top:has(+ .rf-stage .rf-picture) {
+    position:absolute;right:3px;top:2px;z-index:2;border:none;padding:0
+  }
+  #ctb-console .rf-top:has(+ .rf-stage .rf-picture) :is(.rf-title,.rf-kind,.rf-download) {display:none}
+  #ctb-console .rf-top:has(+ .rf-stage .rf-picture) button {min-width:29px;min-height:29px}
+  #ctb-console .rf-picture .rf-tools {
+    order:-1;padding:3px 68px 3px 5px;justify-content:flex-start;gap:3px;
+    overflow-x:auto;overflow-y:hidden;scrollbar-width:none;flex-wrap:nowrap
+  }
+  #ctb-console .rf-picture .rf-tools .rf-dim {display:none}
+  #ctb-console .rf-picture .rf-tools .rf-pages {flex:none}
+  #ctb-console .rf-picture .rf-zoom-group {gap:2px}
+}
+
+@container ctbresults (max-height:155px) and (max-width:378px) {
+  #ctb-console .rf-picture:has(.rf-pages) .rf-zoom {display:none}
+  #ctb-console .rf-picture .rf-zoom-group button {min-width:28px;padding:0 4px}
+}
+@container ctbresults (max-height:155px) and (max-width:264px) {
+  #ctb-console .rf-picture .rf-zoom {display:none}
+}
+@media (max-width:800px) {
+  #ctb-console .rf-layout.rf-open:not(.rf-large) .rf-panel:has(.rf-picture) {min-height:min(140px,60%)}
+}
